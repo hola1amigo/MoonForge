@@ -75,9 +75,10 @@ def orbit_panel(path):
             raise ValueError('Invalid brow profiles in contacts.json. Re-export orbit or study.')
     return template.replace('BROW_PROFILES',json.dumps(profiles)).replace('ORBIT_DATA',base64.b64encode(path.read_bytes()).decode('ascii'))
 
-def screen(orbit,base,focus=()):
+def screen(orbit,base,focus=(),jaw_maps=False):
     """Use the host's numerical packages without loading them in the MCP process."""
     cmd=[sys.executable,'-I','-B',str(ROOT/'workbench/screen.py'),'--base',base,'--snapshot',str(orbit)]
+    if jaw_maps:cmd.append('--jaw-maps')
     if focus:cmd+=['--focus',*focus]
     r=subprocess.run(cmd,capture_output=True,text=True,timeout=45)
     if r.returncode:raise ValueError('Screen failed: '+r.stderr.strip().splitlines()[-1][:200])
@@ -109,7 +110,7 @@ def comparison(tag,study):
         try:
             checks=study/'checks.json'
             base=json.loads(checks.read_text(encoding='utf8'))['parent'] if checks.is_file() else tag
-            extra=screen(study/'orbit.bin',base)
+            extra=screen(study/'orbit.bin',base,jaw_maps=True)
             extra['gray']=png(study/'front_bare_clay.png')
             # Compare like-for-like study frames, separate from the concept overlay.
             pairs={}
@@ -158,7 +159,8 @@ def desk_page(tag,study,orbit=None):
     model=version_path(tag)
     nav = (f'<nav><a href="../versions/{tag}/{model.name}">打开 {tag.upper()} 控制工程</a>'
            f'<a href="../review/{tag}.html">本轮对照</a><a href="../review/index.html">项目历程</a>'
-           '<a href="README.md">工作台操作</a></nav>')
+           '<a href="runs.html">快速预检与候选排行</a><a href="diagnosis.md">按症状诊断</a>'
+           '<a href="knowledge.md">部位知识库</a><a href="README.md">工作台操作</a></nav>')
     gaze=ROOT/'review'/(tag+'_eyes')/'index.html'
     if gaze.is_file():
         nav+=f'<nav><a href="../review/{tag}_eyes/index.html">眼神实验对照</a></nav>'

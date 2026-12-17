@@ -46,6 +46,10 @@
 <canvas width="732" height="340" id="cSidePlot" aria-label="鼻底八行投影偏差"></canvas>
 <div id="cBaseRead"></div><p id="cRecheck"></p></figure>
 </div>
+<section id="cJawMap" style="background:#131e2c;border-radius:12px;padding:16px;margin:15px 0" hidden>
+<div class="cRow"><h2>仰视 20°　·　下颌曲面</h2><div class="cStep cPush" id="cFieldChoice"><button value="3">颏底深度</button><button value="2">两侧转折</button><button value="1">局部曲率</button></div></div>
+<div class="cPair"><figure><figcaption id="cOldJaw"></figcaption><canvas id="cJawA" width="221" height="128"></canvas></figure><figure><figcaption id="cNewJaw"></figcaption><canvas id="cJawB" width="221" height="128"></canvas></figure></div>
+<div id="cFieldInfo"></div><p id="cFieldNote" style="margin:5px 0 0"></p></section>
 <details><summary>分区位移与回归检查</summary><p id="cDeltaRows"></p><p id="cRetro"></p></details>
 <details id="cSwitch" hidden><summary>同机位灰模　·　修改前后同步切换</summary>
 <div class="cRow"><button id="cPrev"></button><input type="range" id="cFade" value="100" min="0" max="100" aria-label="本稿灰模占比"><button id="cNow">本稿</button><span id="cFadeText"></span></div>
@@ -187,6 +191,7 @@ function difference(fg,bg,mask){
  alpha=surface(w,h);context(alpha).putImageData(mask,0,0)
 }
 const partNames={bridge:'鼻背',tip:'鼻尖',base:'鼻底',philtrum:'人中',upper:'上唇',lower:'下唇',fold:'颏唇沟',chin:'下巴',
+ 'jaw_turn.L':'左颌转折','jaw_turn.R':'右颌转折','jaw_floor.L':'左颏底','jaw_floor.R':'右颏底',
  nose:'鼻部',nose_base:'鼻底',mouth:'口周','cheek.L':'左颊','cheek.R':'右颊',jaw:'颌部',eyes:'眼周'}
 async function compareClay(r){
  const frames=[]
@@ -228,6 +233,35 @@ async function screening(){
  img.src=r.gray;ref.src=data.views.side[2];await Promise.all([img.decode(),ref.decode()])
  const a=by('SidePlot'),b=by('FrontPlot'),m=r.motion
  const [left,right]=[r.cheeks.L,r.cheeks.R]
+ if(r.maps){
+  by('JawMap').hidden=false
+  const bytes=r.maps.map(v=>Uint8Array.from(atob(v),c=>c.charCodeAt(0)))
+  const mapMode=mode=>{
+   for(const b of by('FieldChoice').children)b.setAttribute('aria-pressed',+b.value===mode?'true':'false')
+   for(let i=0;i<2;i++){
+    const src=bytes[i],canvas=by(i?'JawB':'JawA'),ctx=context(canvas)
+    const frame=ctx.createImageData(221,128),buf=frame.data
+    for(let k=0;k<buf.length;k+=4){
+     const j=k+9*221*4,l=src[j],v=src[j+mode]
+     let rgb=l?[l*.76,l*.81,l*.88]:[18,28,42]
+     if(v){
+      const stops=mode===1?[[255,144,66],[61,91,111],[56,188,204]]:[[38,105,146],[47,191,185],[255,207,99],[245,86,58]]
+      const z=(v-1)/254*(stops.length-1),t=Math.min(stops.length-2,Math.floor(z))
+      rgb=stops[t].map((x,c)=>(x+(stops[t+1][c]-x)*(z-t))*(.55+.45*l/181))
+     }
+     buf.set([...rgb,255],k)
+    }
+    ctx.putImageData(frame,0,0)
+    const row=i?r:r.baseline,cur=row.jaw_turn,floor=row.jaw_floor
+    const tag=i?data.tag:r.base.toUpperCase()
+    by(i?'NewJaw':'OldJaw').textContent=tag+(mode===3?'　·　投影折返 '+(floor.L.returns+floor.R.returns)+' / 50 条':mode===2?'　·　最大回升 '+Math.max(cur.L.peak_deg,cur.R.peak_deg).toFixed(2)+'°':'　·　较小主曲率')
+   }
+   by('FieldInfo').textContent=mode===3?'蓝 → 黄 → 红　相邻采样行的深度跳变由小到大，约 0 至 16 mm。':mode===2?'蓝 → 黄 → 红　颌面切线角相对前段最低值回升 0 至 2.8°。':'橙为内凹，青为外凸。近似范围 ±0.028 / mm，掠射和遮挡边界留灰。'
+   by('FieldNote').textContent=mode===3?'灰色为采样区外。折返数另按左右各 25 条颏底纵截面计算，只适用于当前仰角。':'同一色标，直接从网格取样。自然转折也会显色，需对照换光灰模。'
+  }
+  for(const b of by('FieldChoice').children)b.onclick=()=>mapMode(+b.value)
+  mapMode(3)
+ }
  const w=b.width,h=b.height,k=w/226,g=context(b)
  g.drawImage(img,w/2-170*k,(425-412)*k-img.height/img.width*170*k,340*k,img.height/img.width*340*k)
  for(const samples of [left,right]){

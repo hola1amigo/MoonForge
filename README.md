@@ -2,7 +2,7 @@
 
 **用 Blender 验证一次小改动。** 从一处看起来不自然的阴影开始，换光、旋转，找出曲面上的问题，再用一个能归零的形态键试改。最后用同一组镜头重拍，确认哪些地方真的变了。
 
-仓库包含本地工作台、中文操作手册、可选的 Codex Skill 和一个从零生成的练习。无需下载角色工程，也无需模型 API 密钥。
+仓库包含本地工作台、[部位知识库](workbench/knowledge.md)、[诊断手册](workbench/diagnosis.md)、[筛查命令](workbench/quick.md)、可选的 Codex Skill 和一个从零生成的练习。无需下载角色工程，也无需模型 API 密钥。
 
 ## 第一次用，先试这个
 
@@ -50,7 +50,7 @@ $env:MOONFORGE_PYTHON = (Get-Command python.exe).Source
 
 ## 和 Codex 一起做
 
-将 [skills/moonforge](skills/moonforge/SKILL.md) 整个目录复制到个人的 `~/.codex/skills/` 下。在项目目录开启新会话，试着说：
+将 [skills/moonforge](skills/moonforge/SKILL.md) 整个目录复制到个人的 `~/.agents/skills/` 下。若已有一份已启用的同名 Skill，更新原位置即可。进入仓库后可以直接说「用 MoonForge 检查这个头模」，或在新会话明确指定 Skill。
 
 > $moonforge 先核对当前版本。在相同机位与侧光下对比 Head.Soften 的 0、0.5 和 1。给我看正面与斜面，指出改动范围，再回到 0 验证。保留原始工程。
 

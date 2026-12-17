@@ -12,6 +12,19 @@ BOXES={
     'eyes':(-105,105,65,177,322,423),
 }
 
+# Parts to keep still during a single-area pass. Some lie inside the brush box.
+PROTECT={
+    'jaw':('eyes','nose','mouth','front_cheeks','chin_core'),
+    'nose_base':('mouth','eyes'),
+    'nose':('mouth',),
+    'mouth':('nose_base','eyes'),
+    'eyes':('nose_base','mouth'),
+    'cheek.L':('mouth','nose','eyes'),
+    'cheek.R':('mouth','nose','eyes'),
+}
+PROTECTED_NAMES=set(BOXES)|{'front_cheeks','chin_core'}
+
+
 def check_stroke(focus,path,radius,symmetry='none',curve=False):
     if focus not in BOXES or not path or not math.isfinite(radius) or radius<=0:
         raise ValueError('Expected one known focus, a path and a positive radius')

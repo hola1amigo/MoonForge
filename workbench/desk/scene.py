@@ -67,6 +67,25 @@ def state(values=None):
                 head_keys={k.name:k.value for k in bpy.data.objects['Head'].data.shape_keys.key_blocks},
                 cameras=[o.name for o in bpy.context.scene.objects if o.type=='CAMERA'])
 
+def choose_device(prefs,requested,setprops):
+    if requested not in ('CPU','GPU','CUDA','OPTIX'):raise ValueError('Unknown render device')
+    if requested=='CPU':return 'CPU',[]
+    # Query live hardware for one backend at a time. Stored entries can be stale.
+    for kind in (('OPTIX','CUDA') if requested=='GPU' else (requested,)):
+        try:
+            devices=prefs.get_devices_for_type(kind)
+            names=[dev.name for dev in devices if dev.type==kind]
+            if not names:continue
+            setprops(prefs,compute_device_type=kind)
+        except (TypeError,ValueError,RuntimeError):
+            if requested!='GPU':raise
+            continue
+        for dev in devices:setprops(dev,use=dev.type==kind)
+        return kind,names
+    if requested!='GPU':raise RuntimeError('No Cycles device for '+requested)
+    return 'CPU',[]
+
+
 def render(request):
     # Use a temporary camera and restore original render settings even on failure.
     t=time.monotonic()
@@ -87,8 +106,8 @@ def render(request):
     bare=request.get('hide_hair',False)
     clay=request.get('clay',False)
     light=request.get('light','studio')
-    if not (type(bare)==type(clay)==bool and light in ('studio','rake')):
-        raise ValueError('Use booleans for hide_hair and clay, light studio or rake')
+    if not (type(bare)==type(clay)==bool and light in ('studio','rake','rake_left')):
+        raise ValueError('Use booleans for hide_hair and clay, light studio, rake or rake_left')
     hair={'05','06','07','08','09','10','12'}
     locks={ob.name for c in bpy.data.collections if c.name.split(' ',1)[0] in hair
            for ob in c.all_objects if ob.type in ('MESH','CURVE')} if bare else set()
@@ -110,13 +129,10 @@ def render(request):
         cam.location=Vector((x,depth-303.5,394.5-h))/1430+view
         cam.rotation_euler=(-view).to_track_quat('-Z','Y').to_euler()
         cam.data.ortho_scale=span/1430
-        device='CPU'
-        if request.get('device','CPU')=='GPU':
-            prefs=bpy.context.preferences.addons['cycles'].preferences
-            prefs.compute_device_type='CUDA'
-            prefs.refresh_devices()
-            for dev in prefs.devices:dev.use=dev.type=='CUDA'
-            if any(dev.use for dev in prefs.devices):device='GPU'
+        requested=request.get('device','GPU')
+        prefs=bpy.context.preferences.addons['cycles'].preferences
+        backend,names=choose_device(prefs,requested,setprops)
+        device='CPU' if backend=='CPU' else 'GPU'
         for name in locks.union(hidden):setprops(s.objects[name],hide_render=True)
         if clay:
             matte=bpy.data.materials.new('MF temporary clay')
@@ -125,7 +141,7 @@ def render(request):
             shader.inputs['Base Color'].default_value=(.44,.43,.42,1.)
             shader.inputs['Roughness'].default_value=.84
             setprops(bpy.context.view_layer,material_override=matte)
-        if light=='rake':
+        if light in ('rake','rake_left'):
             for ob in s.objects:
                 if ob.type=='LIGHT':setprops(ob.data,energy=ob.data.energy*.22)
             lamp=bpy.data.objects.new('MF temporary rake',bpy.data.lights.new('MF rake','AREA'))
@@ -133,7 +149,8 @@ def render(request):
             lamp.data.energy=12.
             lamp.data.shape='DISK'
             lamp.data.size=.29
-            direction=.39*view+.48*Vector((-view.y,view.x,0)) + Vector((0,0,.30))
+            lateral=.48 if light=='rake' else -.48
+            direction=.39*view+lateral*Vector((-view.y,view.x,0)) + Vector((0,0,.30))
             lamp.location=cam.location-view+direction
             lamp.rotation_euler=(-direction).to_track_quat('-Z','Y').to_euler()
         setprops(s,camera=cam)
@@ -143,7 +160,7 @@ def render(request):
         setprops(s.cycles,device=device,samples=samples,seed=7,use_animated_seed=False)
         bpy.ops.render.render(write_still=True)
         return dict(pid=os.getpid(),file=path,area=area,yaw=yaw,pitch=pitch,device=device,hidden=hidden,hair_hidden=len(locks),clay=clay,light=light,
-                    seconds=round(time.monotonic()-t,3))
+                    requested=requested,backend=backend,gpu_names=names,seconds=round(time.monotonic()-t,3))
     finally:
         for ob,k,value in reversed(saved): setattr(ob,k,value)
         if matte:bpy.data.materials.remove(matte)

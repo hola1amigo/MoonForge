@@ -1,8 +1,20 @@
 # 工作台手册
 
+[按症状诊断](diagnosis.md) · [按部位查知识库](knowledge.md) · [直接查筛查命令](quick.md)
+
 [返回快速开始](../README.md) · [命令入口](trial.py) · [控制工程解析](project.py) · [取点与曲率](desk/inspect_head.py) · [旋转检查](desk/orbit.py)
 
+## 快速预检与候选排行
+
+[筛查命令、保护区与设备选择](quick.md) · [诊断手册](diagnosis.md) · [部位知识库](knowledge.md)
+
+只检查基准用 `diagnose`，需要三视图用 `preview`，多组参数用 `sweep`。完整角色的快速筛查需要匹配的标定和网格。
+
 ## 分区检查
+
+在对照页的「仰视 20° · 下颌曲面」切换颏底深度、两侧转折和局部曲率。数据来自两版同机位网格，需同时保留两份 `orbit.bin`。每侧取 25 条纵截面，统计仰视投影折返。这个数只描述选定截面，不能替代对饱满度、面部轮廓或网格自交的判断。灰模的 `light` 可选 `rake` 和 `rake_left`，转动光源后再核对真实起伏。
+
+在项目根目录运行 `& $env:MOONFORGE_BLENDER -b --factory-startup --disable-autoexec --python-exit-code 1 -P scripts/check_strain.py --`。先将环境变量指向 Blender 可执行文件。脚本需要同拓扑父版和当前版、姿态检查记录与完整角色控制器。它对比各姿态的边长与本版静止边长之比，在 `workbench/trials` 另存报告。独立练习不含这些数据。
 
 完整角色工程可以在 host Python 环境使用 NumPy 和 Pillow 运行 `workbench/start.ps1 --screen`，默认比较最新版本和父版。保留各版本 orbit.bin、校验清单和标定后的正侧图。工具依赖特定参考坐标和头部拓扑，独立练习不带这些资源。换资产时先调整 [regions.py](regions.py) 的空间范围和 [screen.py](screen.py) 的网格、机位与阈值。
 

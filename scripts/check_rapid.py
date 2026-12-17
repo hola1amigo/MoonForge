@@ -1,0 +1,107 @@
+"""Repeatable CPU checks for rapid candidate selection, plus optional completed trial audit."""
+import json
+from pathlib import Path
+import sys
+import numpy as np
+
+sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workbench'))
+import rapid,surface_scan,project
+
+
+def read(path):
+    return json.loads(path.read_text(encoding='utf8'))
+
+
+def synthetic():
+    # A known inward/outward displacement of a flat plate, away from silhouettes.
+    y,x=np.mgrid[455:518:1.,-40:41:1.]
+    z=np.full_like(x,102.)
+    p=np.column_stack((x.ravel(),z.ravel(),y.ravel()))
+    a=np.arange(len(p)).reshape(x.shape)[:-1,:-1].ravel()
+    w=x.shape[1]
+    t=np.vstack((np.stack((a,a+1,a+w),1),np.stack((a+w,a+1,a+w+1),1)))
+    before=list(surface_scan.fields(p,t,'mouth'))
+    for sign,kind in [(1,'hollow'),(-1,'bulge')]:
+        q=p.copy()
+        q[:,1]+=sign*1.6*np.exp(-(p[:,0]**2+(p[:,2]-486)**2)/48)
+        r=surface_scan.local(surface_scan.fields(q,t,'mouth'),before)
+        assert r[kind]['gain']>.4 and r[kind]['nearby']>=12
+        assert abs(r[kind]['point'][0])<3 and abs(r[kind]['point'][2]-486)<3
+        assert r['turn']['gain']>8
+    same=surface_scan.local(before,before)
+    assert all(same[k]['gain']==0 for k in ('hollow','bulge','turn'))
+    # Better goal values never override a failed guard or consume another preview of the same mesh.
+    rows=[dict(id=i,score=s,peak_mm=d,geometry=k,skip=fail) for i,(s,d,k,fail) in enumerate([
+        (.01,2,'a',['outside']),(.25,1,'b',[]),(.25,.5,'c',[]),(.25,.5,'c',[])])]
+    assert [r['id'] for r in rapid.select(rows,3)]==[2,1] and not rapid.select(rows,0)
+    for grid in [{'Head.X':list(range(25))},{'Head.X':[float('nan')]},{'Gaze.Blink':[1]}]:
+        try:rapid.plan('sweep',dict(focus='jaw',goal='jaw_arc',grid=grid))
+        except ValueError:continue
+        raise AssertionError(grid)
+    # A single large outlier must not suppress a dense, smaller patch elsewhere.
+    scores=np.zeros((24,24))
+    scores[2,2]=1
+    assert surface_scan.supported_peak(scores,.25) is None
+    scores[15:18,15:19]=.31
+    where,n=surface_scan.supported_peak(scores,.25)
+    assert n==12 and scores[where]==.31
+    # A point can be inside the jaw brush but still in the protected mouth box.
+    q=np.array([[38,110,480],[60,165,486],[0,110,511],[20,90,454],[40,110,378]],float)
+    moved=q.copy()
+    moved[0,1]+=.143
+    report=surface_scan.screen.motion(moved,q,['jaw'])
+    assert report['outside']==0 and report['protected']['mouth']['count']==1
+    assert report['protected']['front_cheeks']['count']==1 and report['protected']['chin_core']['count']==0
+    assert not surface_scan.screen.motion(moved,q,['jaw'],[])['protected']
+    # Three overlapping triangles, including a 0.01 mm change. Nearest depth can swap.
+    mesh=np.array([[-5,100,450],[5,100,450],[0,100,460],[-5,101,450],[5,101,450],[0,101,460]],float)
+    tri=np.arange(6).reshape(2,3)
+    factor=np.array([.0143,.0143,-.0143])
+    offset=np.array([0,303.5,394.5])
+    data=np.repeat(np.rint((mesh-offset)/factor).astype('<i2')[None],3,axis=0)
+    data[1,3:,1]-=100
+    data[2,3,1]+=1
+    cache=surface_scan.batch_cache(data[0]*factor+offset,tri,data)
+    assert len(cache[0])==len(cache[1])==1
+    for sample in data:
+        p=sample*factor+offset
+        sc=surface_scan.screen
+        assert np.array_equal(sc.depth(p,tri),sc.project_depth(p,tri,cache,'test'),equal_nan=True)
+    assert not rapid.select([dict(reference=True,skip=[])],2)
+    try:rapid.plan('preview',dict(focus='jaw',protect=['typo']))
+    except ValueError:pass
+    else:raise AssertionError('Unknown guard accepted')
+    print('PASS signed defects, clusters, protected overlap, depth reuse, rejection, ranking, grid limits')
+
+
+def audit(folder):
+    session=read(folder/'result.json')
+    assert session['restored_to_initial'] and not (folder/'resident.json').exists()
+    assert project.resolve(session['source']['version'])['sha256']==session['original']
+    reports=list(folder.glob('*/result.json'))
+    assert reports
+    for path in reports:
+        run=read(path)
+        assert run['pid']==session['final']['pid'] and run['sha256']==session['original']
+        assert not (path.parent/'points.bin').exists()
+        job=read(path.parent/'job.json')
+        assert job['restored'] and len(job['rows'])==len(run['rows'])
+        assert run['selected']==[r['id'] for r in rapid.select(run['rows'],job['keep'])]
+        if 'pairs' in run:
+            assert run['pairs']==rapid.paired_changes(run['rows'])
+        for row in run['rows']:
+            if 'protected' in row:
+                for name,guard in row['protected'].items():
+                    assert bool(guard['count'])==('protect.'+name in row['skip'])
+                if row['reference']:assert row['id'] not in run['selected']
+            out=path.parent/f"{row['id']:02d}"
+            frames=[name for name in ['front','oblique','side'] if (out/(name+'.png')).exists()]
+            assert len(frames)==(3 if row['id'] in run['selected'] else 0)
+            if frames:assert not row['skip'] and (out/'compare.html').is_file()
+            assert all((out/(name+'.png')).is_file() for name in ['shape','delta'])
+        print('PASS',path.parent.name,len(run['rows']),len(run['renders']),run['seconds'])
+
+
+if __name__=='__main__':
+    synthetic()
+    for value in sys.argv[1:]:audit(Path(value))

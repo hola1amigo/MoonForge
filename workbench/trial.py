@@ -27,9 +27,10 @@ if sys.argv[1:] == ['--server']:
 
 parser=argparse.ArgumentParser()
 mode=parser.add_mutually_exclusive_group()
-for option in ('desk','live','status','demo'):
+for option in ('desk','live','status','demo','resident','refresh'):
     mode.add_argument('--'+option,action='store_true')
 mode.add_argument('--publish',metavar='TAG')
+mode.add_argument('--send',metavar='SESSION')
 parser.add_argument('--version')
 options=parser.parse_args()
 
@@ -43,6 +44,13 @@ def blender_exe():
         raise FileNotFoundError('Set MOONFORGE_BLENDER to the Blender executable.')
     return path
 
+if options.version and (options.resident or options.send or options.refresh):
+    parser.error('Resident sessions and refresh always use the latest release')
+if options.send:
+    import resident
+    resident.send(options.send)
+    raise SystemExit
+
 example=root.parent/'examples/quickstart.py'
 if options.demo and example.is_file():
     if options.version:parser.error('Run the example in a clean checkout without --version')
@@ -50,14 +58,34 @@ if options.demo and example.is_file():
                     '--python-exit-code','1','-P',str(example)],check=True)
     raise SystemExit
 
+def refresh_desk(info,study,orbit=None):
+    # Prepare outside the live page, then recheck the release just before replacing it.
+    page=project.desk_page(info['version'],study,orbit)
+    draft=root/('index-'+secrets.token_hex(8)+'.pending')
+    try:
+        draft.write_text(page,encoding='utf8')
+        if project.resolve()!=info:raise ValueError('Release changed during desk refresh')
+        draft.replace(root/'index.html')
+    finally:
+        draft.unlink(missing_ok=True)
+
+
 if options.publish:
     if options.version:parser.error('Publish one candidate at a time')
-    print(json.dumps(project.publish(options.publish),ensure_ascii=False,indent=2))
+    released=project.publish(options.publish)
+    import rapid
+    rapid.library(released)
+    print(json.dumps(released,ensure_ascii=False,indent=2))
     raise SystemExit
 if options.demo and options.version: parser.error('The historical smoke test has a fixed fixture')
 info=project.resolve('v08b' if options.demo else options.version)
 print(json.dumps(info,ensure_ascii=False),flush=True)
 if options.status: raise SystemExit
+if options.refresh:
+    import rapid
+    rapid.library(info)
+    refresh_desk(info,Path(info['source']).parent)
+    raise SystemExit
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 version = info['version']
@@ -117,6 +145,9 @@ async def trial(env):
                 initial=await inspect('0001_state',scene)
                 defaults={k:p['value'] for k,p in initial['controls'].items()}
                 print(json.dumps(dict(pid=initial['pid'],controls=defaults,invalid=initial['invalid_drivers'])),flush=True)
+                if options.resident:
+                    import resident
+                    return await resident.serve(out,info,initial,inspect)
                 cache={}
                 invalid=initial['invalid_drivers']
                 modified=False
@@ -143,6 +174,11 @@ async def trial(env):
                             if values is not None:cache.clear()
                             continue
                         if invalid:raise ValueError('Check drivers with status or reset first: '+str(invalid))
+                        if action in ('preview','diagnose','sweep'):
+                            import rapid
+                            result=await rapid.run(action,request,info,out,tag,inspect)
+                            print(json.dumps(result,ensure_ascii=False),flush=True)
+                            continue
                         if action=='socket_gap':
                             if request:raise ValueError('socket_gap reads the current pose without arguments')
                             report=await inspect(tag+'_socket','desk/socket_gap.py')
@@ -157,12 +193,12 @@ async def trial(env):
                             report=project.screen(orbit,version,focus)
                             write(tag+'_screen.json',report)
                             print(json.dumps(dict(base=version,seconds=report['seconds'],motion=report['motion'],
-                                regressions=report['regressions'],review=report['review'],
-                                cheeks=report['cheeks'])),flush=True)
+                                regressions=report['regressions'],review=report['review'],observations=report['observations'],
+                                cheeks=report['cheeks'],jaw_turn=report['jaw_turn'],jaw_floor=report['jaw_floor'])),flush=True)
                             continue
                         if action in ('study','section','orbit'):
-                            device=request.pop('device','CPU') if action=='study' else 'CPU'
-                            if device not in ('CPU','GPU'):raise ValueError('Expected CPU or GPU')
+                            device=request.pop('device','GPU') if action=='study' else 'CPU'
+                            if device not in ('CPU','GPU','CUDA','OPTIX'):raise ValueError('Expected CPU, GPU, CUDA or OPTIX')
                             allowed={'orbit':{'sync','basic'},'study':{'sync'},'section':set()}
                             if set(request)-allowed[action]:raise ValueError('Unexpected study field')
                             sync=request.get('sync',False)
@@ -189,10 +225,7 @@ async def trial(env):
                                 page=shell+project.orbit_panel(orbit)+'</main></html>'
                                 (folder/'index.html').write_text(page.replace('PROJECT_TAG',version.upper()).replace('FRAME_ID',tag),encoding='utf8')
                                 if sync:
-                                    if project.resolve()!=info:raise ValueError('Release changed during orbit export')
-                                    draft=root/'index.sync'
-                                    draft.write_text(project.desk_page(version,source.parent,orbit),encoding='utf8')
-                                    draft.replace(root/'index.html')
+                                    refresh_desk(info,source.parent,orbit)
                                 print(folder/'index.html',flush=True)
                                 continue
                             counts=await inspect(tag+'_sections','desk/sections.py',file=str(folder/'sections.json'))
@@ -206,14 +239,13 @@ async def trial(env):
                                                 refs='../../../../references/02_头部/')
                             (folder/'index.html').write_text(page,encoding='utf8')
                             if sync:
-                                if project.resolve()!=info:raise ValueError('Release changed during study')
-                                draft=root/'index.sync'
-                                draft.write_text(project.desk_page(version,folder),encoding='utf8')
-                                draft.replace(root/'index.html')
+                                refresh_desk(info,folder)
                             print(folder/'index.html',flush=True)
                             continue
                         if action in ('render','quick'):
-                            if request.get('device','CPU') not in ('GPU','CPU'):raise ValueError('Expected CPU or GPU')
+                            if action=='render':request.setdefault('device','GPU')
+                            if request.get('device','CPU') not in ('GPU','CPU','CUDA','OPTIX'):raise ValueError('Expected CPU, GPU, CUDA or OPTIX')
+                            if action=='quick' and request.get('device') in ('CUDA','OPTIX'):raise ValueError('Use render to select a Cycles backend')
                             fields={'area','yaw','width','samples','refresh','device','hide'}
                             if action=='render':fields.update(('hide_hair','clay','light','pitch'))
                             if set(request)-fields:raise ValueError('Unknown render field')

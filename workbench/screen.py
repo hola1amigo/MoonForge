@@ -12,7 +12,7 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import project
-from regions import BOXES
+from regions import BOXES,PROTECT
 
 
 def read_mesh(path):
@@ -40,39 +40,62 @@ def released_mesh(tag):
     return p,t,key
 
 
-def motion(p,q,focus):
+def motion(p,q,focus,protect=None):
     # Use the baseline for membership. Tangential movement counts too.
     d=np.linalg.norm(p-q,axis=1)/1.43
     allowed=np.zeros(len(p),bool)
     moved=d>.05
+    if protect is None:protect=PROTECT[focus[0]] if len(focus)==1 else ()
     groups={}
+    zones={}
     for name,box in BOXES.items():
         zone=np.ones(len(q),bool)
         for i in range(3):zone&=(q[:,i]>=box[2*i])&(q[:,i]<=box[2*i+1])
         groups[name]=[int((zone&moved).sum()),round(float(d[zone].max(initial=0)),3)]
+        zones[name]=zone
         if name in focus:allowed|=zone
+    zones['front_cheeks']=(zones['cheek.L']|zones['cheek.R'])&(q[:,1]<=124)
+    zones['chin_core']=zones['jaw']&(abs(q[:,0])<=22)
+    protected={}
+    for name in protect:
+        zone=zones[name]
+        if not zone.any():raise ValueError('Empty protected region: '+name)
+        count=int((zone&moved).sum())
+        guard=dict(count=count,peak=round(float(d[zone].max()),3))
+        if count:
+            i=int(np.argmax(np.where(zone,d,-1)))
+            guard.update(vertex=i,point=q[i].round(2).tolist(),delta_mm=((p[i]-q[i])/1.43).round(3).tolist())
+        protected[name]=guard
     spill=moved&~allowed
     worst=None
     if focus and spill.any():
         i=int(np.argmax(d*spill))
         worst=dict(vertex=i,mm=round(float(d[i]),3),location=q[i].round(2).tolist())
     return dict(focus=focus,moved=int(moved.sum()),peak=round(float(d.max()),3),groups=groups,
-                outside=int(spill.sum()) if focus else None,worst=worst)
+                outside=int(spill.sum()) if focus else None,worst=worst,protected=protected)
 
 
 def depth(p,t):
     # Rasterize the frontmost triangle on a 1 px grid. Work in registered coordinates.
-    a=p[t]
-    a=a[(a[:,:,2].min(1)<540)&(a[:,:,2].max(1)>393)&(a[:,:,1].min(1)<215)]
-    lo=np.ceil(a[:,:,[0,2]].min(1)).astype(int)
-    hi=np.floor(a[:,:,[0,2]].max(1)).astype(int)
-    lo=np.maximum(lo,[-110,394]);hi=np.minimum(hi,[110,539])
-    w,h=(hi-lo+1).T
-    count=np.where((w>0)&(h>0)&(a[:,:,1].min(1)<215),w*h,0)
-    i=np.repeat(np.arange(len(a)),count)
+    # Reject triangles outside a common plane before gathering full coordinates.
+    x,y,z=p.T
+    code=((x< -110).astype('u1') | ((x>110).astype('u1')<<1) |
+          ((z<394).astype('u1')<<2) | ((z>539).astype('u1')<<3) | ((y>=215).astype('u1')<<4))
+    a,b,c=t.T
+    ix=np.flatnonzero((code[a]&code[b]&code[c])==0)
+    a,b,c=a[ix],b[ix],c[ix]
+    def bounds(coord,lower,upper):
+        u,v,w=coord[a],coord[b],coord[c]
+        lo=np.maximum(np.ceil(np.minimum(np.minimum(u,v),w)),lower).astype(int)
+        hi=np.minimum(np.floor(np.maximum(np.maximum(u,v),w)),upper).astype(int)
+        return lo,hi-lo+1
+    left,w=bounds(x,-110,110)
+    top,h=bounds(z,394,539)
+    count=np.where((w>0)&(h>0),w*h,0)
+    i=np.repeat(np.arange(len(ix)),count)
     k=np.arange(len(i))-np.repeat(count.cumsum()-count,count)
-    x=lo[i,0]+k%w[i];z=lo[i,1]+k//w[i]
-    o,b,c=a[i].transpose(1,0,2)
+    x=left[i]+k%w[i];z=top[i]+k//w[i]
+    o,b,c=p[a[i]],p[b[i]],p[c[i]]
     u,v=b-o,c-o
     den=u[:,0]*v[:,2]-u[:,2]*v[:,0]
     with np.errstate(divide='ignore',invalid='ignore'):
@@ -86,11 +109,19 @@ def depth(p,t):
     return grid
 
 
-def cheek(p,t,sign):
+def project_depth(p,t,cache,view):
+    if cache is None:return depth(p,t)
+    # A batch owns one fixed topology, coordinate frame and set of projections.
+    fixed,moving,plates=cache
+    if view not in plates:plates[view]=depth(p,fixed)
+    return np.fmin(plates[view],depth(p,moving))
+
+
+def cheek(p,t,sign,cache=None):
     # Level 45° view of each side. No image brightness enters these measurements.
     u=p[:,0]*sign;v=p[:,1]-150
     k=2**-.5
-    g=depth(np.stack([(u+v)*k-42,(v-u)*k+150,p[:,2]],1),t)
+    g=project_depth(np.stack([(u+v)*k-42,(v-u)*k+150,p[:,2]],1),t,cache,('cheek',sign))
     gz,gx=np.gradient(g)
     n=1/np.sqrt(1+gx*gx+gz*gz)
     row,col=np.mgrid[394:540,-110:111]
@@ -121,12 +152,15 @@ def cheek(p,t,sign):
 
 def cuts(p,t):
     # Intersect oriented mesh edges with the calibrated side plate at row centres.
-    z=p[t,2]
-    edges=t[(z.min(1)<528)&(z.max(1)>401)][:,[0,1,2,0]]
-    a=p[edges[:,:-1].ravel()]
-    b=p[edges[:,1:].ravel()]
-    keep=(a[:,2]<b[:,2])&(a[:,2]<532)&(b[:,2]>390)&(np.minimum(a[:,1],b[:,1])<211)
-    a,b=a[keep],b[keep]
+    z=p[:,2]
+    x,y,w=z[t].T
+    edges=t[((x<528)|(y<528)|(w<528))&((x>401)|(y>401)|(w>401))]
+    a=edges.ravel()
+    b=edges[:,[1,2,0]].ravel()
+    lo,hi=z[a],z[b]
+    # Only ascending edges that cross at least one row centre can contribute.
+    keep=(lo<532)&(hi>390)&(np.ceil(lo-.5)<np.ceil(hi-.5))&((p[a,1]<211)|(p[b,1]<211))
+    a,b=p[a[keep]],p[b[keep]]
     lo=np.ceil(a[:,2]-.5).astype(int)
     n=np.ceil(b[:,2]-.5).astype(int)-lo
     i=np.repeat(np.arange(len(n)),n)
@@ -159,18 +193,133 @@ def profile(p,t,ref):
     return out
 
 
-def measure(mesh,ref):
+def jaw_turn(p,t,sign,field=False,cache=None):
+    # Project across the lower border. u follows the jaw and w points outward.
+    x,d,h=p.T
+    u=.6*x*sign-.8*(h-510)
+    w=.8*x*sign+.6*(h-510)
+    g=-project_depth(np.stack([u,-w,d+300],1),t,cache,('turn',sign))
+    angles=np.degrees(np.arctan((g[4:]-g[:-4])/4))[24:43,120:155]
+    if not np.isfinite(angles).all():raise ValueError('Incomplete jaw cross sections')
+    rise=angles-np.minimum.accumulate(angles,axis=0)
+    if field:return rise
+    i,j=np.unravel_index(rise.argmax(),rise.shape)
+    return dict(peak_deg=round(float(rise[i,j]),3),section=int(j+10),depth=int(i+120),
+                affected=int((rise.max(axis=0)>1).sum()))
+
+
+def jaw_floor(p,t,cache=None):
+    # At -20 degrees, a negative projected derivative means the surface doubles back.
+    x,d,h=p.T
+    g=-project_depth(np.stack([x,-h,d+300],1),t,cache,'floor')[30:74]
+    a=np.radians(20)
+    delta=np.diff(g,axis=0)*np.cos(a)+np.sin(a)
+    result={}
+    for side,sign in [('L',1),('R',-1)]:
+        s=delta[:,110+np.arange(8,33)*sign]
+        if not np.isfinite(s).all():raise ValueError('Incomplete chin underside')
+        result[side]=dict(min_slope=round(float(s.min()),4),returns=int((s.min(axis=0)<0).sum()))
+    return result
+
+def jaw_field(p,t):
+    """Orthographic -20 degree view. Calculate curvature in mm^-1, never from color."""
+    x,d,h=p.T
+    sn,cs=np.sin(np.radians(20)),np.cos(np.radians(20))
+    z=(h-490)*cs+(d-165)*sn
+    y=(d-165)*cs-(h-490)*sn
+    # Match the 244 x 141.5 plate. Screen depth indices have a fixed offset.
+    k=220./244
+    a=depth(np.stack([k*x,k*y,467+k*z],1),t)
+    r=3
+    l,b=[np.roll(a,i,axis=1) for i in (r,-r)]
+    up,dn=[np.roll(a,i,axis=0) for i in (r,-r)]
+    ax,az=(b-l)/(2*r),(dn-up)/(2*r)
+    scale=1.43*k/r**2
+    xx,zz=(l+b-2*a)*scale,(up+dn-2*a)*scale
+    xz=(np.roll(b-l,-r,axis=0)-np.roll(b-l,r,axis=0))*(scale/4)
+    g=1+ax*ax+az*az
+    mean=((1+ax*ax)*zz+(1+az*az)*xx-2*ax*az*xz)/(2*g**1.5)
+    gauss=(xx*zz-xz*xz)/g**2
+    small=mean-np.sqrt(np.maximum(0,mean*mean-gauss))
+    bad=~np.isfinite(small)|(g>25)
+    for i in (-r,0,r):
+        for j in (-r,0,r):
+            bad|=abs(a-np.roll(a,(i,j),axis=(0,1)))>r*4
+    bad[:r]=bad[-r:]=True
+    bad[:,:r]=bad[:,-r:]=True
+    # Pack a shaded depth preview, signed lesser principal curvature and slope rise.
+    shade=145+48*(-.5*ax-.55*az+.55)/np.sqrt(g)
+    shade=np.where(np.isfinite(a),np.nan_to_num(shade,nan=132),0)
+    yy,xx=np.mgrid[-73:73,-110:111]
+    along=.6*abs(xx/k)-.8*(yy/k*cs-a/k*sn-20)
+    at=165+yy/k*sn+a/k*cs
+    signal=np.zeros_like(a)
+    for sign in (-1,1):
+        field=jaw_turn(p,t,sign,True)
+        mask=(xx*sign>0)&(along>=10)&(along<=44)&(at>=120)&(at<=138)
+        signal[mask]=1+np.clip(field[np.rint(at[mask]-120).astype(int),
+                                      np.rint(along[mask]-10).astype(int)]*90,0,254)
+    step=np.abs(np.diff(a,axis=0,append=a[-1:]))
+    visible=(abs(xx/k)<=36)&(yy/k>=15)&(yy/k<=41)&np.isfinite(step)
+    jump=np.where(visible,1+np.clip(step*11,0,254),0)
+    values=np.stack([shade,np.where(bad,0,128+np.clip(small*4500,-127,127)),signal,jump],axis=2)
+    return project.base64.b64encode(values.astype('u1').tobytes()).decode('ascii')
+
+
+def front_checks(p,t,cache=None):
+    # Same half-row sampling and reference widths as the full Blender study.
+    g=project_depth(p-[0,0,.5],t,cache,'front')
+    rows=np.array([481,483,485,487,490])
+    drops=[]
+    for sign in (-1,1):
+        v=g[(rows-394)[:,None],110+sign*np.arange(28,45)]
+        if not np.isfinite(v).all() or v.max()>195:raise ValueError('Check mouth registration')
+        down=v-np.minimum.accumulate(v[:,::-1],axis=1)[:,::-1]
+        drops.extend((down.max(axis=1)/1.43).round(3).tolist())
+    widths=[]
+    for row,ref in [(490,135),(496,125),(510,94),(515,81),(520,68),(525,54)]:
+        hit=np.flatnonzero(g[row-394,4:217]<=195)
+        if not len(hit):raise ValueError('Check jaw registration')
+        widths.append(int(hit[-1]-hit[0]+1-ref))
+    i=int(np.argmax(drops))
+    return dict(corners=dict(peak=drops[i],row=int(rows[i%5]),side='R' if i<5 else 'L',
+                             count=sum(v>.45 for v in drops),drops=drops),
+                widths=dict(diff=widths,mae=round(float(np.mean(np.abs(widths))),3)))
+
+
+def measure(mesh,ref,cache=None):
     p,t,key=mesh
-    return dict(orbit_sha256=key,profile=profile(p,t,ref),
-                cheeks={s:cheek(p,t,sign) for s,sign in [('L',1),('R',-1)]})
+    return dict(orbit_sha256=key,profile=profile(p,t,ref),jaw_floor=jaw_floor(p,t,cache),
+                front=front_checks(p,t,cache),
+                cheeks={s:cheek(p,t,sign,cache) for s,sign in [('L',1),('R',-1)]},
+                jaw_turn={s:jaw_turn(p,t,sign,cache=cache) for s,sign in [('L',1),('R',-1)]})
 
 
-def compare(mesh,base,focus,ref,previous):
+def observations(stats):
+    """Spot absolute trouble even when the identical baseline has no regressions."""
+    notes={}
+    for name,row in stats['profile'].items():
+        if row['review']:notes[name]=dict(row=row['row'],signed_px=row['peak'])
+    for side,scales in stats['cheeks'].items():
+        flagged=[s for s in scales if s['peak']>=.25 and s['support']>=15]
+        if flagged:notes['cheek.'+side]=max(flagged,key=lambda s:s['peak'])
+    for side,row in stats['jaw_turn'].items():
+        if row['peak_deg']>1 and row['affected']>=5:notes['jaw_turn.'+side]=row
+    for side,row in stats['jaw_floor'].items():
+        if row['returns']:notes['jaw_floor.'+side]=row
+    corners=stats['front']['corners']
+    if corners['count']>=3 or corners['peak']>.8:notes['corners']=corners
+    widths=stats['front']['widths']
+    if widths['mae']>4 or max(map(abs,widths['diff']))>6:notes['widths']=widths
+    return notes
+
+
+def compare(mesh,base,focus,ref,previous,protect=None,cache=None):
     p,t,key=mesh
     if not np.array_equal(t,base[1]) or p.shape!=base[0].shape:
         raise ValueError('Head topology changed. Register a compatible baseline first.')
-    now=measure(mesh,ref) if key!=base[2] else previous
-    changes=motion(p,base[0],focus)
+    now=measure(mesh,ref,cache) if key!=base[2] else previous
+    changes=motion(p,base[0],focus,protect)
     worse=[]
     for name,row in now['profile'].items():
         old=previous['profile'][name]
@@ -179,10 +328,14 @@ def compare(mesh,base,focus,ref,previous):
     for name,scales in now['cheeks'].items():
         if any(a['peak']-b['peak']>.10 or a['facing']-b['facing']>.10
                for a,b in zip(scales,previous['cheeks'][name])):worse.append('cheek.'+name)
-    review=[name for name,values in now['profile'].items() if values['review']]
-    for name,scales in now['cheeks'].items():
-        if any(s['peak']>=.25 and s['support']>=15 for s in scales):review.append('cheek.'+name)
-    return dict(**now,motion=changes,regressions=worse,review=review)
+    for side,row in now['jaw_turn'].items():
+        if row['peak_deg']>previous['jaw_turn'][side]['peak_deg']+.5:worse.append('jaw_turn.'+side)
+    for side,row in now['jaw_floor'].items():
+        if row['returns']>previous['jaw_floor'][side]['returns']:worse.append('jaw_floor.'+side)
+    notes=observations(now)
+    prior=observations(previous)
+    worse.extend(k for k in ('corners','widths') if k in notes and k not in prior)
+    return dict(**now,motion=changes,regressions=worse,review=list(notes),observations=notes)
 
 
 def main():
@@ -191,6 +344,7 @@ def main():
     a.add_argument('--base')
     a.add_argument('--focus',nargs='+',choices=BOXES)
     a.add_argument('--snapshot',type=Path)
+    a.add_argument('--jaw-maps',action='store_true')
     opt=a.parse_args()
     start=time.perf_counter()
     tags=opt.versions or [project.released()[-1]]
@@ -204,6 +358,7 @@ def main():
     for tag in tags:
         current=read_mesh(opt.snapshot) if opt.snapshot else released_mesh(tag)
         report['results'][tag]=compare(current,baseline,opt.focus or [],guide,before)
+        if opt.jaw_maps:report['results'][tag]['maps']=[jaw_field(*m[:2]) for m in (baseline,current)]
     report['seconds']=round(time.perf_counter()-start,3)
     print(json.dumps(report,allow_nan=False))
 
