@@ -174,7 +174,7 @@ async def trial(env):
                             if values is not None:cache.clear()
                             continue
                         if invalid:raise ValueError('Check drivers with status or reset first: '+str(invalid))
-                        if action in ('preview','diagnose','sweep'):
+                        if action in ('preview','diagnose','sweep','lid_curve'):
                             import rapid
                             result=await rapid.run(action,request,info,out,tag,inspect)
                             print(json.dumps(result,ensure_ascii=False),flush=True)

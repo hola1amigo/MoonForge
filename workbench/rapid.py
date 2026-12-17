@@ -57,8 +57,20 @@ def save(folder,name,data):
 
 
 async def run(action,request,info,out,tag,inspect):
-    job=plan(action,request)
     if not info['verified']:raise ValueError('Use a verified baseline for screening')
+    if action=='lid_curve':
+        if request:raise ValueError('lid_curve samples both upper eyelids without arguments')
+        started=time.monotonic()
+        data=await inspect(tag+'_curve','desk/lid_curve.py')
+        data.update(base=info['version'],sha256=info['sha256'],seconds=round(time.monotonic()-started,3))
+        folder=out/(tag+'_lid_curve')
+        folder.mkdir()
+        save(folder,'result.json',data)
+        (folder/'index.html').write_text(lid_page(data),encoding='utf8')
+        library(project.resolve())
+        return dict(pid=data['pid'],report=str(folder/'index.html'),seconds=data['seconds'],
+                    restored=data['restored'],closed=data['frames'][-1])
+    job=plan(action,request)
     folder=out/(tag+'_'+action)
     folder.mkdir()
     started=time.monotonic()
@@ -240,10 +252,45 @@ def summary(r,folder):
     return doc+f'<p><a href="{source}">本次数据</a>　·　未写入角色工程。正式检查仍需重开候选并执行完整验证。</p></main></html>'
 
 
+def lid_page(data):
+    doc=HEADER+f"""<small>MOONFORGE　/　{escape(data['base'])}　·　{data['sha256'][:12]}</small>"""
+    doc+="""<h1>上眼睑 · 九档闭合</h1>
+<p>闭眼时每区取 17 条纵截面，回看同一块表面。弦高为正表示向内凹，负值表示向外鼓。色块越深，绝对值越大。单位为正面标定坐标，不能当毫米读。</p>
+<p>间距从眼球中心深度向前取样，负值提示可能穿入。这里只测眼球和睑内面，未计算虹膜。缺样显示为 —，颜色和最大变化只用于定位。</p>
+<style>table{width:100%;border-spacing:3px;text-align:center;font-variant-numeric:tabular-nums}td,th{padding:5px;border-radius:4px}
+.scroll{overflow-x:auto}td small{display:block;color:#bdd0e1}th{font-weight:500;min-width:54px}</style>"""
+    for side in data['frames'][0]:
+        doc+=f'<article><h2>角色{"左" if side=="L" else "右"}眼　·　上行弦高，下行间距</h2>'
+        doc+='<div class="scroll"><table><tr><th>闭合</th>'+''.join(f'<th>{i*12.5:g}%</th>' for i in range(9))+'</tr>'
+        changes=[]
+        for name,title in [('inner','内侧'),('middle','中部'),('outer','外侧')]:
+            doc+=f'<tr><th>{title}</th>'
+            prev=None
+            for i,frame in enumerate(data['frames']):
+                row=frame[side][name]
+                sag,gap=row['sag'],row['gap']
+                if prev is not None and sag is not None:
+                    changes.append((abs(sag-prev),title,i,sag-prev))
+                prev=sag
+                rgb='240,139,76' if (sag or 0)>0 else '69,170,219'
+                val='—' if sag is None else f'{sag:+.2f}'
+                below='—' if gap is None else f'{gap:.2f}'
+                doc+=f"""<td title="弦高 {row['valid']}/17 · 间距 {row['gap_hits']}/17" style="background:rgba({rgb},{min(.52,abs(sag or 0)*.18)})">{val}<small>{below}</small></td>"""
+            doc+='</tr>'
+        doc+='</table></div>'
+        if changes:
+            _,area,i,delta=max(changes)
+            doc+=f'<p>相邻档弦高变化最大处在{area}，闭合 {(i-1)*12.5:g}% → {i*12.5:g}%　{delta:+.3f}</p>'
+        if any(min(b['valid'],b['gap_hits'])<17 for f in data['frames'] for b in f[side].values()):
+            doc+='<em>部分截面无效，请查看采样数并复核标定。</em>'
+        doc+='</article>'
+    return doc+'<p><a href="result.json">逐档数据</a>　·　对照同一部位和姿态，结合灰模判断褶皱是否自然。</p></main></html>'
+
+
 def library(info):
     """Keep the desk index independent of the lifetime of any one trial."""
     root=Path(__file__).resolve().parent
-    labels={'diagnose':'局部诊断','preview':'快速预览','sweep':'参数筛选'}
+    labels={'diagnose':'局部诊断','preview':'快速预览','sweep':'参数筛选','lid_curve':'上眼睑连续性'}
     doc=HEADER+f"""<small>MOONFORGE　/　{info['version'].upper()}　·　{info['sha256'][:12]}</small>
 <h1>快速预检与候选排行</h1>
 <p><a href="index.html">回到工作台</a>　·　<a href="diagnosis.md">按症状诊断</a>　·　<a href="knowledge.md">部位知识库</a>　·　<a href="quick.md">筛查命令</a></p>
@@ -260,6 +307,9 @@ def library(info):
             if item.get('sha256')!=info['sha256'] or item.get('base')!=info['version']:continue
             url=escape(path.parent.relative_to(root).as_posix()+'/index.html')
             when=time.strftime('%m-%d　%H:%M:%S',time.localtime(path.stat().st_mtime))
+            if action=='lid_curve':
+                records.append((path.stat().st_mtime,f'<article><small>{when}</small><h2><a href="{url}">{title} ↗</a></h2>双眼九档 · {item["seconds"]} 秒 · 无渲染</article>'))
+                continue
             stop=sum(bool(row['skip']) for row in item['rows'])
             status=f"{item['seconds']} 秒" if 'seconds' in item else '几何已就绪 · 预览未完成'
             records.append((path.stat().st_mtime,f"""<article><small>{when}</small><h2><a href="{url}">{title}　·　{label(item['focus'])} ↗</a></h2>

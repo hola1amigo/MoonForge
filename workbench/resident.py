@@ -10,7 +10,7 @@ import project
 
 ROOT=Path(__file__).resolve().parent/'trials'
 # Requests cannot choose paths, run scripts, publish releases or change the stored pose.
-ACTIONS=('diagnose','preview','sweep','status','quit')
+ACTIONS=('diagnose','preview','sweep','lid_curve','status','quit')
 
 
 def put(path,data):

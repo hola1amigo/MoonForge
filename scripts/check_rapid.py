@@ -6,6 +6,7 @@ import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workbench'))
 import rapid,surface_scan,project
+from desk import lid_curve
 
 
 def read(path):
@@ -13,6 +14,17 @@ def read(path):
 
 
 def synthetic():
+    # Tilted sections with uneven spacing must not report a dent on a plane.
+    class Empty:
+        def ray_cast(self,*_):return (None,)
+    mesh=np.array([[0,100,0],[0,101,1],[0,104,4]],float)
+    anchors=(np.tile([0,1,2],(3*17*3,1)),np.tile(np.eye(3),(3*17,1)))
+    for bend in (0.,.7,-.4):
+        mesh[1,1]=101+bend
+        result=lid_curve.measure((mesh,None,Empty()),(mesh,None,Empty()),anchors)
+        assert all(b['sag']==bend and b['gap'] is None for b in result.values())
+    print('PASS lid profile signs, tilted chord, missing rays')
+
     # A known inward/outward displacement of a flat plate, away from silhouettes.
     y,x=np.mgrid[455:518:1.,-40:41:1.]
     z=np.full_like(x,102.)
@@ -84,6 +96,17 @@ def audit(folder):
         run=read(path)
         assert run['pid']==session['final']['pid'] and run['sha256']==session['original']
         assert not (path.parent/'points.bin').exists()
+        if path.parent.name.endswith('_lid_curve'):
+            assert run['restored'] and len(run['frames'])==9 and (path.parent/'index.html').is_file()
+            for frame in run['frames']:
+                for side in 'LR':
+                    for name in ('inner','middle','outer'):
+                        band=frame[side][name]
+                        assert 0<=band['gap_hits']<=band['valid']<=17
+                        for key,count in [('sag','valid'),('gap','gap_hits')]:
+                            assert np.isfinite(band[key]) if band[count] else band[key] is None
+            print('PASS',path.parent.name,len(run['frames']),run['seconds'])
+            continue
         job=read(path.parent/'job.json')
         assert job['restored'] and len(job['rows'])==len(run['rows'])
         assert run['selected']==[r['id'] for r in rapid.select(run['rows'],job['keep'])]
