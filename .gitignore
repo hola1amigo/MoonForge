@@ -1,0 +1,27 @@
+# Local scenes, sources, rendered evidence and working copies
+/versions/
+/review/
+/references/
+/source/
+/output/
+/work/
+/workbench/trials/
+/workbench/packages/
+/workbench/index.html
+/workbench/blender.local
+*.blend*
+*.bin
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.exr
+*.mp4
+*.zip
+*.log
+*.pending
+*.sync
+__pycache__/
+*.py[cod]
+.venv/
+.env*

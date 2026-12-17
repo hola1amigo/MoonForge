@@ -1,0 +1,103 @@
+<style>
+#study{border-block:1px solid #34404e;padding:18px 0 22px}
+#study nav{gap:8px;padding:6px 0 12px}
+#study h2{font-size:18px;margin:0 0 7px}
+#lab{display:grid;grid-template-columns:1fr 1fr .82fr;gap:16px}
+#lab>*{min-width:0}
+#lab figcaption{display:flex;justify-content:space-between}
+#lab .plate{position:relative;aspect-ratio:245/240;overflow:hidden;border-radius:7px;background:linear-gradient(120deg,#40424a,#252731)}
+#lab img{position:absolute;height:auto;max-width:none}
+#ink{position:absolute;inset:0;background:linear-gradient(120deg,#40424a,#252731)}
+#cut{display:block;width:100%;height:clamp(230px,19vw,345px);background:#19212b;border-radius:7px}
+#study input{min-width:0;width:135px}
+#study .line{gap:6px}
+#study p{font-size:13px}
+#study button{padding:5px 11px}
+#plane{position:absolute;background:#60efd8;box-shadow:0 0 2px #111}
+@media(max-width:1050px){#lab{grid-template-columns:1fr 1fr}#chart{max-width:500px;grid-column:span 2}#study nav{gap:5px}}
+@media(max-width:620px){#lab{display:block}#lab figure{margin-bottom:12px}#study input{width:110px}}
+</style>
+<section id="study">
+<div class="line"><h2>参考与剖面</h2><a href="#views">三视图取点 ↓</a></div>
+<div class="line">
+<nav id="angles"><button data-view="side">正侧 90°</button><button data-view="oblique">前斜 22.5°</button><button data-view="front">正面 0°</button></nav>
+<nav><button id="bare">隐藏头发</button><button id="clay">素模</button><button id="rake">侧光</button><button id="restore">还原对照</button></nav>
+</div>
+<div id="lab">
+<figure><figcaption>原始参考 <span id="viewName"></span></figcaption><div class="plate"><img id="guidePic" alt="原始参考"></div></figure>
+<figure><figcaption>PROJECT_TAG · 叠加 <span id="modeName"></span></figcaption><div class="plate"><img id="under" alt=""><div id="ink"><img id="rendered" alt="当前 Blender 渲染"></div><div id="plane"></div></div>
+<div class="line"><label>模型 <input id="mix" type="range" value="50"><output id="mixVal"></output></label><button id="half">50%</button><button id="solid">100%</button></div>
+</figure>
+<div id="chart"><nav id="regions"><button data-part="jaw">下颌</button><button data-part="nose">鼻翼</button><button data-part="lips">嘴唇</button><button data-part="eye">眼眶</button></nav>
+<svg id="cut" viewBox="0 0 320 235" aria-label="头部细分网格与切平面的交线"></svg>
+<div class="line"><button id="prev" aria-label="前一层">−</button><label>切层 <input type="range" min="0" max="4" id="slice" value="2"></label><button id="next" aria-label="后一层">＋</button></div>
+<p id="where"></p><p>金线为皮肤截面，每格 5 mm。<button id="mark">显示切线</button></p></div>
+</div>
+<p id="studyStatus" role="status"></p>
+</section>
+<script>
+(()=>{
+const sections=SECTION_DATA
+const el=id=>document.getElementById(id)
+const views={
+ side:['03_头部左侧.png',497,25,125,423],
+ oblique:['05_头部前斜.png',537,92,286.5-178.5*Math.sin(Math.PI/8),425],
+ front:['02_头部正面.png',585,195,317.5,425]}
+let view='side',part='jaw'
+const toggles=['bare','clay','rake']
+const on=id=>el(id).getAttribute('aria-pressed')==='true'
+function mix(){
+ el('ink').style.opacity=el('mix').value/100
+ el('mixVal').value=el('mix').value+'%'
+}
+function place(pic,src,x,y,w){
+ pic.style.width=w/245*100+'%'
+ pic.style.left=x/245*100+'%'
+ pic.style.top=y/240*100+'%'
+ if(pic.getAttribute('src')!==src)pic.src=src
+}
+function drawSection(){
+ const {axis,levels,box,lines}=sections[part],index=+el('slice').value
+ const [x,y,w,h]=box,step=7.15,level=levels[index]
+ const svg=el('cut')
+ svg.setAttribute('viewBox',[x,y,w,h].join(' '))
+ const d=lines[index].map(([a,b,c,e])=>'M'+a+' '+b+'L'+c+' '+e).join('')
+ svg.innerHTML='<defs><pattern id="grid" width="'+step+'" height="'+step+'" patternUnits="userSpaceOnUse"><path d="M0 '+step+'V0H'+step+'" stroke="#384b5f" stroke-width=".32" fill="none"/></pattern></defs><rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" fill="url(#grid)"/><path stroke="#f2c88d" fill="none" stroke-linecap="round" stroke-width="2.2" vector-effect="non-scaling-stroke" d="'+d+'"/>'
+ const can=axis===2||(axis===1&&view==='side')||(axis===0&&view==='front')
+ const where=['纵切 · 左为鼻尖方向','冠状切 · 左为面中，右为耳侧','横切 · 上为鼻尖方向'][axis]
+ el('where').textContent=where+'　'+(index+1)+'/5'
+ el('prev').disabled=!index;el('next').disabled=index===4
+ el('plane').hidden=!on('mark')||!can
+ const [,,,cx,cy]=views[view]
+ const v=axis===2?(level-425+cy-312)/240:(level-(axis===1?125:0)+cx-views[view][2])/245
+ el('plane').style.cssText=axis===2?'left:0;right:0;height:1px;top:'+v*100+'%':'top:0;bottom:0;width:1px;left:'+v*100+'%'
+ el('studyStatus').textContent=on('mark')&&!can?'此切面需从'+(axis===0?'正面':'正侧')+'查看切线。':'参考保持原位。隐藏头发同时隐藏发饰。剖面仅取 Head 网格，眼球、眼线和牙齿不参与。'
+ for(const b of document.querySelectorAll('#regions [data-part]'))b.setAttribute('aria-pressed',b.dataset.part===part)
+}
+function refresh(){
+ const [file,width,x,cx,cy]=views[view]
+ for(const b of document.querySelectorAll('[data-view]')){
+   b.setAttribute('aria-pressed',b.dataset.view===view)
+   if(b.dataset.view===view)el('viewName').textContent=b.textContent
+ }
+ for(const id of ['guidePic','under'])place(el(id),'REF_BASE'+file,-x,-312,width)
+ const flags=toggles.filter(on)
+ place(el('rendered'),'STUDY_BASE'+[view,...flags].join('_')+'.png',cx-x-170,cy-312-237*340/608,340)
+ el('modeName').textContent=[on('bare')?'去发':'带发',on('clay')?'素模':'材质',on('rake')?'侧光':'原光'].join(' · ')
+ mix();drawSection()
+}
+el('mix').oninput=mix
+for(const [id,a] of [['half',50],['solid',100]])el(id).onclick=()=>{el('mix').value=a;mix()}
+for(const b of document.querySelectorAll('[data-view]'))b.onclick=()=>{view=b.dataset.view;refresh()}
+for(const b of document.querySelectorAll('#regions [data-part]'))b.onclick=()=>{part=b.dataset.part;el('slice').value=2;drawSection()}
+for(const id of [...toggles,'mark'])el(id).onclick=()=>{el(id).setAttribute('aria-pressed',!on(id));if(id!=='mark')el('mix').value=100;refresh()}
+el('slice').oninput=drawSection
+for(const id of ['prev','next'])el(id).onclick=()=>{el('slice').value=+el('slice').value+(id==='prev'?-1:1);drawSection()}
+el('restore').onclick=()=>{
+ view='side';part='jaw';el('mix').value=50;el('slice').value=2
+ for(const id of [...toggles,'mark'])el(id).setAttribute('aria-pressed','false')
+ refresh()
+}
+el('restore').click()
+})()
+</script>

@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MoonForge · PROJECT_TAG 眼神实验</title><link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}body{margin:0;color:#eef0f4;background:#11171f;font:16px/1.55 "Microsoft YaHei UI",sans-serif;--muted:#adbbcd;--gold:#efc78f}
+main{max-width:1640px;margin:auto;padding:26px 3vw}b,small,output{color:var(--gold)}b{font:600 18px system-ui}small{font:600 12px system-ui;letter-spacing:.18em}h1,h2{font-weight:500;margin:3px 0}h1{font-size:26px}h2{font-size:18px}header,nav,footer,label,figcaption{display:flex;align-items:center;flex-wrap:wrap;gap:8px 11px}header,figcaption,footer{justify-content:space-between}
+header{padding-bottom:12px;border-bottom:1px solid #334252}nav{margin:12px 0}button,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--gold)}button{background:#1b2632;border:1px solid #435366;border-radius:7px;padding:5px 12px}
+button[aria-pressed=true]{background:var(--gold);color:#151821;border-color:var(--gold)}button:disabled{opacity:.45;cursor:auto}
+label{color:var(--muted)}output{min-width:43px}input{min-width:0;width:116px}figure{margin:0;min-width:0}figcaption{padding:6px 0 10px;min-height:43px}figcaption span,footer,p{font-size:14px;color:var(--muted)}p{margin:7px 0 16px}
+#cards,#motion{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;background:#11171f;padding:6px 0 12px}
+#cards.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.plate{background:linear-gradient(135deg,#414754,#232d39);position:relative;aspect-ratio:245/240;overflow:hidden;border-radius:8px}
+.plate img{position:absolute;height:auto;max-width:none;display:block}.strip{width:100%;display:block;margin-top:9px;border-radius:7px}
+footer{border-top:1px solid #354251;padding-top:14px}details{margin:14px 0}summary{cursor:pointer;color:#e2c6a3}
+@media(max-width:1040px){#cards.four,#cards,#motion{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){main{padding:18px 4vw}#cards.four,#cards,#motion{grid-template-columns:1fr}button{font-size:14px;padding:5px 9px}h1{font-size:22px}nav{gap:6px}label{font-size:14px}}
+</style></head>
+<body><main>
+<header><div><small>MOONFORGE　/　PROJECT_TAG</small><h1>MoonForge · 三版眼神实验</h1></div><nav id="views"></nav></header>
+<nav><button id="base">加入 PROJECT_TAG</button><button id="ref">加入原图</button><button id="half">叠加 50%</button><label>模型 <input type="range" id="opacity" min="0" max="100" value="100"><output id="value">100%</output></label><button id="reset">复位</button></nav>
+<section id="cards"></section>
+<p id="note"></p>
+<details><summary>检查 C 版眨眼与视线</summary><div id="motion"></div></details>
+<footer>在 Blender 的 Head 自定义属性里依次开启 IrisFit、LidEase、BrowFocus。三项归零恢复 PROJECT_TAG。<span>同相机 · 同光照 · 同妆面</span></footer>
+</main><script>
+const data=PACKED_IMAGES
+const $=id=>document.getElementById(id)
+const angles={front:['正面 0°',195,317.5,425,585],oblique:['前斜 22.5°',92,286.5-178.5*Math.sin(Math.PI/8),425,537],sixty:['斜侧 60°',56,170,425,0],side:['正侧 90°',25,125,423,497]}
+const names={ref:'原始参考',base:'原控制工程',A:'瞳孔与虹膜',B:'再放松上眼睑',C:'再调眉形与视线'}
+let view='front',extra=''
+function photo(src,x,y,w,h=240){return '<img alt="" src="'+src+'" style="width:'+w/245*100+'%;left:'+x/245*100+'%;top:'+y/h*100+'%">'}
+function draw(){
+ const [label,x,cx,cy,span]=angles[view]
+ if(!span){$('opacity').value=100;if(extra==='ref')extra=''}
+ for(const b of $('views').children)b.setAttribute('aria-pressed',b.dataset.view===view)
+ for(const id of ['ref','half','opacity'])$(id).disabled=!span
+ for(const id of ['ref','base'])$(id).setAttribute('aria-pressed',extra===id)
+ const guide=span?photo(data.ref[view],-x,-312,span):''
+ $('cards').className=extra?'four':''
+ $('cards').innerHTML=[extra,'A','B','C'].filter(Boolean).map(k=>{
+   const img=k==='ref'?'':'<div class="mix" style="position:absolute;inset:0;background:#343c48">'+photo(data[k][view],cx-x-170,cy-312-237*340/608,340)+'</div>'
+   const caption='<figcaption><div><b>'+({base:'PROJECT_TAG',ref:'原图'}[k]||k)+'</b>　'+(k==='ref'?'':names[k])+'</div><span>'+label+'</span></figcaption>'
+   const strip=view!=='front'?'':k==='ref'?'<div class="plate" style="margin-top:9px;aspect-ratio:207/76.667"><img alt="原图眉眼" src="'+data.ref.front+'" style="width:'+585/207*100+'%;left:'+(-214/207*100)+'%;top:'+(-357.67/76.667*100)+'%"></div>':'<img class="strip" alt="正面眉眼" src="'+data[k].eyes+'">'
+   return '<figure>'+caption+'<div class="plate">'+guide+img+'</div>'+strip+'</figure>'
+ }).join('')
+ $('note').textContent=(span?'滑块只改变上排带发渲染的占比。':'60° 仅作同机位版本比较。')+(view==='front'?'下排是正面眉眼特写。':'')+' A、B、C 逐项累加，脸型、妆面和灯光保持一致。'
+ mix()
+}
+function mix(){
+ $('value').value=$('opacity').value+'%'
+ for(const layer of document.querySelectorAll('.mix'))layer.style.opacity=+$('opacity').value/100
+ $('half').setAttribute('aria-pressed',$('opacity').value==='50')
+}
+for(const [id,[title]] of Object.entries(angles)){
+ const b=document.createElement('button');b.textContent=title;b.dataset.view=id
+ b.onclick=()=>{view=id;draw()};$('views').append(b)
+}
+for(const id of ['ref','base'])$(id).onclick=()=>{extra=extra===id?'':id;draw()}
+$('opacity').oninput=mix
+$('half').onclick=()=>{$('opacity').value=$('opacity').value==='50'?100:50;mix()}
+$('reset').onclick=()=>{view='front';extra='';$('opacity').value=100;draw()}
+$('motion').innerHTML=[['open','睁眼'],['half','闭合 55%'],['closed','闭眼']].map(([id,title])=>'<figure><figcaption>'+title+'</figcaption><img class="strip" alt="'+title+'" src="'+(id==='open'?data.C.eyes:data.C[id])+'"></figure>').join('')
+draw()
+</script></body></html>

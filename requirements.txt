@@ -1,0 +1,2 @@
+blender-mcp-server==0.4.1
+mcp==1.30.0

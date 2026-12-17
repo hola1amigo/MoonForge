@@ -1,0 +1,304 @@
+<style>
+#orbit{border:1px solid #34404e;border-radius:9px;padding:12px 16px;margin-bottom:16px;background:#161e28}
+#orbit summary{cursor:pointer;color:#edc891;font-weight:600}
+#orbit summary span{font-weight:400;font-size:14px;color:#b6c5d6}
+#orbit .stage{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;margin:15px 0 3px}
+#orbit nav{gap:7px;padding:5px 0 12px}
+#orbit button{padding:5px 11px}#orbit button:disabled{opacity:.45}
+#orbit label{display:flex;gap:8px;align-items:center;margin:8px 0}
+#orbit input{min-width:0;flex:1}
+#orbit output{width:57px}
+#orbit canvas{width:100%;height:clamp(360px,52vh,670px);touch-action:none;cursor:grab;background:#202832}
+#orbit canvas:active{cursor:grabbing}
+#orbit p{font-size:13px;line-height:1.55}
+#orbit .panel{min-width:0;align-self:start}
+#orbit #legend{color:#dbe5f2;padding:10px 12px;background:#111923;border-radius:6px;margin:0}
+#orbit #legend i{display:inline-block;vertical-align:middle;width:90px;height:9px;border-radius:2px;margin:0 8px;background:linear-gradient(90deg,#387fe6,#ede8d9,#e44d30)}
+#orbit #legend[data-kind="5"] i{background:linear-gradient(90deg,#203040,#ffd659,#e64c2e)}
+#orbit .controls{border-top:1px solid #364250;padding-top:12px;margin-top:12px}
+#orbit .readings{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap}
+#orbit #orbitStatus{color:#b5c9d9}
+@media(max-width:900px){#orbit .stage{grid-template-columns:1fr;gap:8px}#orbit canvas{height:clamp(215px,57vw,430px)}#orbit{padding:10px}}
+</style>
+<details id="orbit">
+<summary>局部连续旋转与曲面检查　<span>PROJECT_TAG · 拖动查看细分网格</span></summary>
+<div class="stage">
+<div class="panel">
+<canvas id="orbitCanvas" tabindex="0" aria-label="局部三维视图，拖动旋转，滚轮缩放，方向键微调"></canvas>
+<div class="readings"><p id="orbitStatus" role="status">加载本地网格…</p><p>拖动旋转 · 滚轮缩放 · 方向键微调</p></div>
+<p id="legend" role="status"></p>
+<section id="browPlot" hidden style="border-top:1px solid #374659;margin-top:12px;padding-top:9px">
+<div class="readings"><strong>眉背与皮肤的距离</strong><span id="gapPeak"></span></div>
+<svg id="gapChart" viewBox="0 0 740 106" style="width:100%;display:block;font:13px sans-serif" role="img" aria-label="左右眉背从眉头到眉尾的有符号距离，单位毫米"></svg>
+<label>眉头<input type="range" id="rootIndex" min="0" max="99" value="12" aria-label="从眉头到眉尾的截面">眉尾</label>
+<p id="gapValue" role="status"></p>
+</section>
+</div>
+<div class="panel">
+<nav id="targets"></nav>
+<nav><button id="sweep">往返播放</button><button id="orbitReset">复位</button><button id="turnLight">左右换光</button></nav>
+<label>水平<input id="yaw" type="range" min="-180" max="180" step=".1"><output id="yawVal"></output></label>
+<label>俯仰<input id="pitch" type="range" min="-70" max="70" step=".1"><output id="pitchVal"></output></label>
+<label>倍率<input id="zoom" type="range" min=".55" max="3" step=".05"><output id="zoomVal"></output></label>
+<nav id="stops"></nav>
+<div class="controls">
+<nav id="surfaceModes"><button data-mode="0">材质</button><button data-mode="4">曲率</button><button data-mode="5">法线转角</button><button data-mode="6">反射条纹</button><button data-mode="7">版本位移</button></nav>
+<nav id="layers"><button data-part="Brow">眉毛</button><button data-part="Lashes upper">上睫毛</button><button data-part="Lashes lower">下睫毛</button><button data-part="Upper rim">上眼线</button><button data-part="Lower rim">下眼线</button></nav>
+<nav><button id="markBrow">高亮眉形</button><button id="skinOnly">只看皮肤</button><button id="markLash">睫毛着色</button><button id="orbitClay">素模</button></nav>
+<p>左、右按角色自身区分。着色后上睫毛为金色，下睫毛为青色。隐藏毛发与眼线可单独观察眼睑。</p>
+<p>来自当前姿态的求值网格。省略头发与发饰，使用简化光照，材质以 Cycles 渲染为准。</p>
+</div></div></div>
+</details>
+<script>
+(()=>{
+const get=id=>document.getElementById(id),box=get('orbit'),canvas=get('orbitCanvas')
+const views={'左眼':[55,119,395,87,1],'右眼':[-55,119,395,87,-1],'双眼':[0,117,394,204,1],'左眉':[56,109,366,126,1],'右眉':[-56,109,366,126,-1],'双眉':[0,112,369,240,1],'鼻翼':[0,84,442,88,1],'嘴唇':[0,95,486,93,1],'下颌':[0,175,495,240,1],'全脸':[0,156,423,333,1]}
+const profiles=BROW_PROFILES
+function plotBrow(){
+ const plot=get('browPlot')
+ plot.hidden=!profiles||(!area.includes('眉')&&!on(get('markBrow')))
+ if(plot.hidden||get('gapChart').firstChild)return
+ const chart=get('gapChart'),colors=['#eac27f','#78d4dd'],peak=Math.max(...profiles.flat())
+ const limit=Math.ceil(Math.max(.29,...profiles.flat().map(Math.abs))*10)/10
+ const X=i=>65+i*660/99,Y=v=>53-40*v/limit
+ get('gapPeak').textContent='最大离肤 '+Math.max(0,peak).toFixed(3)+' mm'
+ let paths=''
+ for(const d of [limit,0,-limit]){
+  paths+='<path d="M65 '+Y(d)+'H725" stroke="'+(d?'#374658':'#a7b7ca')+'"/><text x="5" y="'+(Y(d)+5)+'" fill="#c1cedf">'+(d>0?'+':'')+d.toFixed(1)+'</text>'
+ }
+ profiles.forEach((samples,i)=>{
+  paths+='<polyline points="'+samples.map((v,j)=>X(j)+','+Y(v)).join(' ')+'" fill="none" stroke="'+colors[i]+'" stroke-width="2.5" stroke-linejoin="round" '+(i?'stroke-dasharray="5 4"':'')+'/>'
+ })
+ chart.innerHTML=paths+'<path id="probe" stroke="#f5eee4" stroke-width="1"/>'
+ const read=()=>{
+  const i=val('rootIndex')
+  get('probe').setAttribute('d','M'+X(i)+' 5V101')
+  get('gapValue').innerHTML='第 '+(i+1)+' / 100 截面　'+profiles.map((samples,s)=>'<span style="color:'+colors[s]+'">'+(s?'右眉':'左眉')+' '+samples[i].toFixed(3)+' mm</span>').join('　')+'　正值在皮肤外，负值嵌入皮肤。'
+ }
+ get('rootIndex').oninput=read
+ read()
+}
+const modes=[...get('surfaceModes').children]
+let mode=0
+function paintMode(m){
+ mode=m
+ for(const b of modes)b.setAttribute('aria-pressed',+b.dataset.mode===mode)
+ const mark='<i></i>'
+ get('legend').dataset.kind=String(m)
+ get('legend').innerHTML=({
+  0:model?.surface?.basic?'精简预览 · 头部和眼球，颜色来自材质显示色。':'当前网格 · 高亮眉形可检查眉头、眉峰与眉尾，真实毛流请看渲染。',
+  4:'内凹 −0.20 '+mark+' +0.20 外凸　mm⁻¹ · 相邻法线沿边的变化率，暖色也可能是自然转折。',
+  5:'0° '+mark+' 20° 以上 · 每个顶点与邻点的最大法线夹角，受网格疏密影响。',
+  6:'转动视角看反射条纹的走向。换光可切换条纹方向，折线处再用素模核实。',
+  7:'向内 −0.30 '+mark+' +0.30 向外　mm · 相对 '+(model?.surface?.base||'—')+'，头部沿当前法线的最大绝对位移 '+(model?.surface?.max_mm??'—')+' mm。坐标精度 0.01 mm。'
+ })[mode]
+ redraw()
+}
+for(const b of modes)b.onclick=()=>paintMode(+b.dataset.mode)
+const layers=[...box.querySelectorAll('#layers button')]
+let gl,model,program,area='左眼',playing=false,start=0,phase=0,loading=false,drag=null,light=1,queued=false
+const val=id=>+get(id).value,on=b=>b.getAttribute('aria-pressed')==='true'
+function stop(){
+ playing=false;get('sweep').textContent='往返播放';get('sweep').setAttribute('aria-pressed','false')
+}
+function redraw(){
+ if(queued||!model||!box.open)return
+ queued=true
+ requestAnimationFrame(t=>{
+  queued=false
+  if(!box.open||!model)return
+  if(playing){
+   const s=((t-start)/1000*22.5+phase)%180
+   get('yaw').value=views[area][4]*(90-Math.abs(90-s))
+  }
+  draw()
+  if(playing)redraw()
+ })
+}
+function select(name){
+ stop();area=name
+ get('yaw').value=views[name][4]*25;get('pitch').value=0;get('zoom').value=1
+ for(const b of get('targets').children)b.setAttribute('aria-pressed',b.textContent===name)
+ redraw()
+}
+function reset(){
+ light=1;paintMode(0)
+ for(const b of layers)b.setAttribute('aria-pressed','true')
+ for(const id of ['orbitClay','markLash','markBrow','skinOnly'])get(id).setAttribute('aria-pressed','false')
+ select(area)
+}
+for(const name of Object.keys(views)){
+ const b=document.createElement('button');b.textContent=name;b.onclick=()=>select(name);get('targets').append(b)
+}
+for(const deg of [0,22.5,45,60,90]){
+ const b=document.createElement('button');b.textContent=deg+'°'
+ b.onclick=()=>{stop();get('yaw').value=deg*views[area][4];get('pitch').value=0;redraw()}
+ get('stops').append(b)
+}
+for(const b of [...layers,get('markLash'),get('orbitClay'),get('markBrow'),get('skinOnly')])b.onclick=()=>{
+ b.setAttribute('aria-pressed',!on(b))
+ if(b===get('markBrow')&&on(b)){
+  get('skinOnly').setAttribute('aria-pressed','false')
+  layers.find(x=>x.dataset.part==='Brow').setAttribute('aria-pressed','true')
+ }
+ if(b===get('orbitClay')&&on(b))paintMode(0)
+ redraw()
+}
+get('orbitReset').onclick=reset
+get('turnLight').onclick=()=>{light*=-1;redraw()}
+get('sweep').onclick=()=>{
+ if(playing){stop();return}
+ phase=Math.min(90,Math.abs(val('yaw')));start=performance.now();playing=true
+ get('sweep').textContent='暂停';get('sweep').setAttribute('aria-pressed','true');redraw()
+}
+for(const id of ['yaw','pitch','zoom'])get(id).oninput=()=>{stop();redraw()}
+canvas.onpointerdown=e=>{
+ stop();canvas.setPointerCapture(e.pointerId);drag=[e.clientX,e.clientY,val('yaw'),val('pitch')]
+}
+canvas.onpointermove=e=>{
+ if(!drag||!canvas.hasPointerCapture(e.pointerId))return
+ get('yaw').value=drag[2]+(e.clientX-drag[0])*135/canvas.clientWidth
+ get('pitch').value=drag[3]+(e.clientY-drag[1])*85/canvas.clientHeight
+ redraw()
+}
+canvas.onlostpointercapture=()=>drag=null
+canvas.onwheel=e=>{e.preventDefault();get('zoom').value=val('zoom')*(e.deltaY<0?1.1:1/1.1);redraw()}
+canvas.onkeydown=e=>{
+ const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,1],ArrowDown:[0,-1]}[e.key]
+ if(!d)return
+ e.preventDefault();stop()
+ get('yaw').value=val('yaw')+d[0];get('pitch').value=val('pitch')+d[1];redraw()
+}
+function compile(type,src){
+ const shader=gl.createShader(type);gl.shaderSource(shader,src);gl.compileShader(shader)
+ if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader))
+ gl.attachShader(program,shader);gl.deleteShader(shader)
+}
+async function init(){
+ gl=canvas.getContext('webgl2',{antialias:true,alpha:false})
+ if(!gl)throw Error('需要开启 WebGL 2')
+ const payload=Uint8Array.from(atob('ORBIT_DATA'),c=>c.charCodeAt(0))
+ const buf=await new Response(new Blob([payload]).stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer()
+ const size=new DataView(buf).getUint32(0,true),head=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,4,size)))
+ const v=new Uint8Array(buf,4+size,head.count*12),tri=new Uint32Array(buf,4+size+v.length,head.groups.reduce((n,g)=>n+g[1],0))
+ const off=tri.byteOffset+tri.byteLength,extra=(head.surface?.vertices||0)*3
+ if(off+extra*2!==buf.byteLength)throw Error('网格长度错误')
+ for(const b of modes)b.disabled=(['4','5'].includes(b.dataset.mode)&&!extra)||(b.dataset.mode==='7'&&!head.surface?.base)
+ program=gl.createProgram()
+ compile(gl.VERTEX_SHADER,`#version 300 es
+ layout(location=0) in vec3 pos;
+ layout(location=1) in vec3 normal;
+ layout(location=2) in vec3 rgb;
+ layout(location=3) in vec3 diagnostics;
+ out vec3 field;
+ uniform mat3 basis;
+ uniform vec3 pivot,scale;
+ out vec3 n,color;
+ void main(){
+    vec3 local=(pos*.0143-pivot)*basis;
+    gl_Position=vec4(local*scale,1.);
+    n=normal*basis;
+    color=rgb;
+    field=diagnostics/vec3(10000.,100.,1000.);
+ }`)
+ compile(gl.FRAGMENT_SHADER,`#version 300 es
+ precision highp float;
+ in vec3 n,color,field;
+ uniform float flip;
+ uniform int paint;
+ out vec4 pixel;
+ void main(){
+    vec3 N=normalize(n);
+    float diffuse=max(0.,dot(N,normalize(vec3(-.64*flip,.62,.59))));
+    float fill=max(0.,dot(N,vec3(.5*flip,-.3,.68)));
+    vec3 base=paint==1?vec3(.80,.79,.76):color;
+    vec3 rgb=base*(.52+.52*diffuse+.15*fill);
+    if(paint==2)rgb=vec3(1.,.66,.16);
+    if(paint==3)rgb=vec3(.03,.92,.86);
+    if(paint==4||paint==7){
+       float k=paint==4?field.x/.20:field.z/.30;
+       rgb=mix(vec3(.93,.91,.85),k>0.?vec3(.90,.30,.18):vec3(.22,.50,.90),min(1.,abs(k)));
+    }
+    if(paint==5){
+       float k=field.y/10.;
+       rgb=mix(mix(vec3(.125,.19,.25),vec3(1.,.84,.35),min(k,1.)),vec3(.90,.30,.18),clamp(k-1.,0.,1.));
+    }
+    if(paint==6){
+       vec3 r=reflect(vec3(0.,0.,-1.),N);
+       float u=sin(16.*dot(r,normalize(vec3(.82,.54*flip,.18))));
+       float s=max(.12,fwidth(u)*.6);
+       rgb=mix(vec3(.08,.14,.2),vec3(.91,.91,.86),smoothstep(-s,s,u));
+    }
+    if(paint==8)rgb=vec3(.97,.69,.21)*(.78+.3*diffuse);
+    pixel=vec4(rgb,1.);
+ }`)
+ gl.linkProgram(program)
+ if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program))
+ gl.useProgram(program)
+ for(const [target,data] of [[gl.ARRAY_BUFFER,v],[gl.ELEMENT_ARRAY_BUFFER,tri]]){
+  gl.bindBuffer(target,gl.createBuffer());gl.bufferData(target,data,gl.STATIC_DRAW)
+ }
+ for(const [i,type,offset] of [[0,gl.SHORT,0],[1,gl.BYTE,6],[2,gl.UNSIGNED_BYTE,9]]){
+  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,3,type,i!==0,12,offset)
+ }
+ if(extra){
+  const data=new Int16Array(head.count*3)
+  data.set(new Int16Array(buf,off,extra))
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW)
+  gl.enableVertexAttribArray(3);gl.vertexAttribPointer(3,3,gl.SHORT,false,6,0)
+ }
+ gl.enable(gl.DEPTH_TEST);gl.clearColor(.125,.157,.196,1)
+ model=head
+ if(head.surface?.basic){
+  for(const id of ['layers','markBrow','markLash'])get(id).style.display='none'
+  for(const b of get('targets').children)if(b.textContent.includes('眉'))b.hidden=true
+  views['全脸']=[0,172,410,366,1]
+  select('全脸');paintMode(0)
+ }
+ get('orbitStatus').textContent='细分网格 · '+head.count.toLocaleString()+' 顶点'
+ redraw()
+}
+function draw(){
+ plotBrow()
+ const [x,d,h,width]=views[area],a=val('yaw')*Math.PI/180,b=val('pitch')*Math.PI/180
+ const ratio=Math.min(1.65,devicePixelRatio,1350/Math.max(canvas.clientWidth,1))
+ const w=Math.round(canvas.clientWidth*ratio),height=Math.round(canvas.clientHeight*ratio)
+ if(!w||!height)return
+ if(canvas.width!==w||canvas.height!==height){canvas.width=w;canvas.height=height}
+ gl.viewport(0,0,w,height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)
+ const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b)
+ const loc=name=>gl.getUniformLocation(program,name)
+ const span=width/val('zoom')*Math.max(1,(area==='全脸'?.90:.55)*w/height)
+ gl.uniform3f(loc('pivot'),x,d-303.5,394.5-h)
+ gl.uniformMatrix3fv(loc('basis'),false,[ca,sa,0,-sa*sb,ca*sb,cb,sa*cb,-ca*cb,sb])
+ gl.uniform3f(loc('scale'),2/span,2*w/(height*span),-1/512)
+ gl.uniform1f(loc('flip'),light)
+ const hidden=layers.filter(b=>!on(b)).map(b=>b.dataset.part)
+ let offset=0
+ for(const [part,count] of model.groups){
+  if(!hidden.includes(part)&&(!on(get('skinOnly'))||part==='Head')){
+   const tint=on(get('markLash'))&&part.startsWith('Lashes')
+   const paint=part==='Head'&&mode?mode:part==='Brow'&&on(get('markBrow'))?8:tint?(part.endsWith('upper')?2:3):+on(get('orbitClay'))
+   gl.uniform1i(loc('paint'),paint)
+   gl.drawElements(gl.TRIANGLES,count,gl.UNSIGNED_INT,offset)
+  }
+  offset+=4*count
+ }
+ for(const id of ['yaw','pitch','zoom'])get(id+'Val').value=val(id)+(id==='zoom'?'×':'°')
+ for(const b of get('stops').children)b.setAttribute('aria-pressed',!val('pitch')&&parseFloat(b.textContent)*views[area][4]===val('yaw'))
+}
+reset()
+new ResizeObserver(redraw).observe(canvas)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()})
+box.ontoggle=()=>{
+ if(!box.open){stop();return}
+ if(!loading){
+  loading=true
+  init().catch(e=>{get('orbitStatus').textContent='旋转视图不可用 · '+e.message;console.error(e)})
+ }else redraw()
+}
+function openOrbit(){if(location.hash==='#orbit'||!document.getElementById('study'))box.open=true}
+window.addEventListener('DOMContentLoaded',openOrbit)
+window.addEventListener('hashchange',openOrbit)
+})()
+</script>
