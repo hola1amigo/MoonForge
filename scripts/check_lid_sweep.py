@@ -55,7 +55,9 @@ def widths(side,head):
     return depths
 props=state()['controls']
 keys=['Head.UpperRoll','Head.LowerRoll','Head.TearPad'] if 'Head.UpperRoll' in props else ['Head.Canthi']
-if 'Head.SocketRoom' in props:
+if 'Head.LidLining' in props:
+    keys=['Head.LidLining']
+elif 'Head.SocketRoom' in props:
     keys=['Head.SocketRoom']
 elif 'Head.MarginRound' in props:
     keys=[k for k in ('Head.OrbitalWall','Head.OrbitalTurn','Head.MarginRound','Head.LashRhythm') if k in props]

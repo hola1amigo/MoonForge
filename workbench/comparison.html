@@ -1,0 +1,403 @@
+<style>
+#compare{border-block:1px solid #354253;padding:18px 0;margin-block:15px;color:#e7eef6;font:15px/1.6 "Microsoft YaHei",sans-serif}
+#compare *{box-sizing:border-box}
+#compare h2{margin:0;font-size:19px}
+#compare .cRow,#compare figcaption{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#compare .cRow{padding:7px 0}#compare .cPush{margin-left:auto}
+#compare .cGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin-top:8px}
+#compare figure{margin:0;min-width:0;max-width:none}
+#compare figcaption{min-height:37px;padding:0 0 8px;justify-content:space-between;color:#e1eaf3;font-weight:600}
+#compare canvas{width:100%;height:auto;display:block;border-radius:8px;background:#393b43;cursor:default}
+#compare button{cursor:pointer;font:inherit;padding:4px 12px;background:#202d3a;border:1px solid #415163;border-radius:7px;color:#d9e3ef}
+#compare button[aria-pressed=true],#compare #cPlay{color:#13252a;background:#9fe2d5;border-color:#9fe2d5}
+#compare button:hover{border-color:#adebd7}#compare button:disabled{opacity:.45;cursor:wait}
+#compare span,#compare p{color:#b6c7d7;font-size:13px;font-weight:400;margin:4px 0}
+#compare #cPct{color:#99e4d1;font-weight:600;font-variant-numeric:tabular-nums}
+#compare #cRange{flex:1;accent-color:#93e4d4;cursor:ew-resize;min-width:72px}
+#compare .cScale{flex:1;height:8px;min-width:60px;border-radius:8px;background:linear-gradient(90deg,#101b2e,#204a73,#169d9d,#e1ca65,#fd753e,#fff3c9)}
+#compare #cReport{background:#1c2733;border-radius:8px;padding:9px 13px;display:flex;flex-wrap:wrap;gap:8px 20px}
+#compare #cReport strong{font-variant-numeric:tabular-nums;margin-left:6px}
+#compare .cStep{display:inline-flex;gap:6px;flex-wrap:wrap}
+#compare.drawing #cBlend{touch-action:none;cursor:crosshair}
+#cAudit{padding:10px 13px;border-radius:8px;background:#162332;margin:8px 0}
+#cAudit .cChecks{display:grid;grid-template-columns:repeat(auto-fit,minmax(195px,1fr));gap:8px}
+#cAudit b{display:block;color:#9fe2d5;font-weight:500}#cAudit .warn{color:#ffc788}
+@media(max-width:760px){#compare .cGrid{grid-template-columns:1fr 1fr;gap:10px}#compare figure:first-child{grid-column:1/-1}#compare button{font-size:14px;padding:4px 9px}#compare .cPush{margin-left:0}#compare .cRow{gap:6px}}
+#cScreen{padding:10px 15px;border:1px solid #304458;background:#12202e;border-radius:12px}
+#cScreen .cPair{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:6px 0}
+#cScreen summary{cursor:pointer;color:#99dddb;font-size:14px}
+#cScreen canvas{margin-bottom:9px}
+#cSwitch input{min-width:80px;flex:1;accent-color:#9fe2d5}
+#cSwitch .frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media(max-width:760px){#cSwitch .frames{grid-template-columns:1fr}}
+#cScreen #cRecheck{color:#ffcc88}
+@media(max-width:760px){#cScreen .cPair{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="compare">
+<div class="cRow"><h2>动态叠图与差异热力图</h2><span id="cVersion" class="cPush"></span></div>
+<div id="cAudit" hidden></div>
+<div id="cScreen" hidden>
+<div class="cRow"><h2>下半脸复查</h2><span class="cPush" id="cDeltaRead"></span></div>
+<div class="cPair">
+<figure><figcaption>双侧曲面　·　45° 扫描<button id="cToJaw">查看正面</button></figcaption>
+<canvas width="732" height="340" id="cFrontPlot" aria-label="下颌斜侧凹陷投影"></canvas>
+<div id="cCheekRead"></div><p id="cFacing"></p></figure>
+<figure><figcaption>鼻底　·　原图与网格轮廓差<button id="cToBase">查看正侧</button></figcaption>
+<canvas width="732" height="340" id="cSidePlot" aria-label="鼻底八行投影偏差"></canvas>
+<div id="cBaseRead"></div><p id="cRecheck"></p></figure>
+</div>
+<details><summary>分区位移与回归检查</summary><p id="cDeltaRows"></p><p id="cRetro"></p></details>
+<details id="cSwitch" hidden><summary>同机位灰模　·　修改前后同步切换</summary>
+<div class="cRow"><button id="cPrev"></button><input type="range" id="cFade" value="100" min="0" max="100" aria-label="本稿灰模占比"><button id="cNow">本稿</button><span id="cFadeText"></span></div>
+<div class="frames" id="cFrames"></div></details>
+</div>
+<div class="cRow"><div class="cStep" id="cViews"></div><div class="cStep cPush" id="cParts">
+<button value="face">整脸</button><button value="eye">眉眼</button><button value="nose">鼻部</button><button value="lip">鼻唇</button><button value="seam">唇线</button><button value="jaw">下颌</button></div></div>
+<div id="cPlate"><div class="cGrid">
+<figure><figcaption><div id="cTitle"></div><span id="cPct"></span></figcaption><canvas id="cBlend" aria-label="同机位叠图"></canvas>
+<div class="cRow"><button id="cPlay">往返播放</button><span>模型</span><input id="cRange" aria-label="参考占比" type="range" value="50" min="0" max="100"><span>参考</span></div></figure>
+<figure><figcaption>画面差异热力图<span>两端画面比较</span></figcaption><canvas id="cHeat" aria-label="颜色差值"></canvas>
+<div class="cRow"><span>小</span><i class="cScale"></i><span>大</span></div></figure>
+<figure><figcaption id="cCap">原始参考</figcaption><canvas id="cInspect" aria-label="参考或透明通道"></canvas>
+<div class="cRow" id="cMode"><button value="ref">参考</button><button value="model">模型</button><button value="alpha">透明通道</button></div></figure>
+</div><div id="cReport"></div><p id="cNote" role="status"></p></div>
+<div class="cRow"><button id="cDraw" aria-pressed="false">圈出问题</button><button id="cUndo" disabled>撤销一圈</button><button id="cSave" disabled>保存标注图</button><span id="cHint">在左图拖圈，右图同步显示。标记仅保留到关闭或刷新页面。</span></div>
+<p>热力图取 RGB 三通道差值的均方根，100 级封顶。光照、妆容和遮挡也能产生亮区。青色透明通道显示透出背景的位置，不能单凭投影判断网格接触。</p>
+</section>
+<script>
+(()=>{
+const data=COMPARE_DATA
+const panel=document.getElementById('compare'), by=id=>panel.querySelector('#c'+id)
+const names={side:'正侧 90°',oblique:'前斜 22.5°',front:'正面 0°',turn:'约 60° · 辅助'}
+const positions={side:[172,142,139],front:[170,170,170],oblique:[166,169,159],turn:[168,175,145]}
+const palette=[[16,27,46],[32,74,115],[22,157,157],[225,202,101],[253,117,62],[255,243,201]]
+let view='side',part='face',mode='ref',tick=0,token=0,model,guide,alpha
+function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function context(c){return c.getContext('2d',{willReadFrequently:true})}
+function paint(id,src){
+ const c=by(id)
+ if(c.width!==src.width||c.height!==src.height){c.width=src.width;c.height=src.height}
+ context(c).drawImage(src,0,0)
+}
+function mix(n){
+ if(!model)return
+ by('Range').value=n;by('Pct').textContent='参考 '+n+'%'
+ paint('Blend',model)
+ const ctx=context(by('Blend'));ctx.globalAlpha=n/100;ctx.drawImage(guide,0,0);ctx.globalAlpha=1
+ rings(ctx)
+}
+const notes=new Map(),canvas=by('Blend')
+let stroke=null
+function marks(){
+ const key=view+'/'+part
+ if(!notes.has(key))notes.set(key,[])
+ return notes.get(key)
+}
+function rings(ctx){
+ ctx.save()
+ const list=stroke?[...marks(),stroke]:marks()
+ for(const [i,{x,y,u,v}] of list.entries()){
+  const a=Math.max(3,Math.abs(x-u)/2),b=Math.max(3,Math.abs(y-v)/2)
+  ctx.beginPath();ctx.ellipse((x+u)/2,(y+v)/2,a,b,0,0,Math.PI*2)
+  ctx.lineWidth=5;ctx.strokeStyle='#351325aa';ctx.stroke()
+  ctx.lineWidth=3;ctx.strokeStyle='#ff596e';ctx.stroke()
+  const tx=Math.max(15,Math.min(x,u)),ty=Math.max(15,Math.min(y,v))
+  ctx.beginPath();ctx.arc(tx,ty,13,0,2*Math.PI);ctx.fillStyle='#9d163a';ctx.fill()
+  ctx.fillStyle='white';ctx.font='bold 16px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(i+1,tx,ty)
+ }
+ ctx.restore()
+}
+function redraw(){
+ mix(+by('Range').value);inspect()
+ by('Undo').disabled=by('Save').disabled=!marks().length||!!stroke
+}
+by('Draw').onclick=()=>{
+ stop()
+ const on=panel.classList.toggle('drawing')
+ by('Draw').setAttribute('aria-pressed',on)
+ by('Draw').textContent=on?'结束圈选':'圈出问题'
+}
+function point(e){
+ const r=canvas.getBoundingClientRect()
+ return [Math.max(0,Math.min(1,(e.clientX-r.left)/r.width))*canvas.width,Math.max(0,Math.min(1,(e.clientY-r.top)/r.height))*canvas.height]
+}
+canvas.onpointerdown=e=>{
+ if(!panel.classList.contains('drawing')||!e.isPrimary||e.button!==0||by('Range').disabled)return
+ stop();canvas.setPointerCapture(e.pointerId)
+ const [x,y]=point(e);stroke={x,y,u:x,v:y,id:e.pointerId};redraw()
+}
+canvas.onpointermove=e=>{
+ if(stroke?.id!==e.pointerId)return
+ ;[stroke.u,stroke.v]=point(e);redraw()
+}
+canvas.onpointerup=e=>{
+ if(stroke?.id!==e.pointerId)return
+ const [u,v]=point(e),{x,y}=stroke
+ if(Math.hypot(u-x,v-y)>7)marks().push({x,y,u,v})
+ stroke=null;redraw()
+}
+canvas.onlostpointercapture=()=>{if(stroke){stroke=null;redraw()}}
+by('Undo').onclick=()=>{marks().pop();redraw()}
+by('Save').onclick=()=>{
+ const w=model.width,h=model.height,out=surface(w*2+12,h+58),g=context(out)
+ g.fillStyle='#101821';g.fillRect(0,0,out.width,out.height)
+ for(const [i,src] of [model,guide].entries()){
+  g.save();g.translate(i*(w+12),0);g.fillStyle='#f5f8fa';g.font='21px sans-serif'
+  g.fillText((i?(view==='turn'?'生成辅助参考':'原始参考'):data.tag+' 模型')+'   /   '+by('Title').textContent,14,36)
+  g.translate(0,58);g.drawImage(src,0,0);rings(g);g.restore()
+ }
+ const link=document.createElement('a');link.download='MoonForge-'+data.tag+'-'+view+'-'+part+'.png'
+ link.href=out.toDataURL('image/png');link.click()
+}
+function stop(){
+ cancelAnimationFrame(tick);tick=0;by('Play').textContent='往返播放'
+}
+by('Play').onclick=()=>{
+ if(tick){stop();return}
+ let start=performance.now();by('Play').textContent='停止';mix(0)
+ function advance(t){
+  const dt=t-start
+  const n=dt<2800?(dt-400)/24:(5800-dt)/24
+  mix(Math.max(0,Math.min(100,Math.round(n))))
+  if(dt>=5800)stop();else tick=requestAnimationFrame(advance)
+ }
+ tick=requestAnimationFrame(advance)
+}
+by('Range').oninput=e=>{stop();mix(+e.target.value)}
+function mark(which,val){for(const b of by(which).children)b.setAttribute('aria-pressed',b.value===val)}
+function inspect(){
+ mark('Mode',mode)
+ by('Cap').textContent=mode==='alpha'?'背景透出区 · 青色':mode==='model'?data.tag:view==='turn'?'生成辅助参考':'原始参考'
+ paint('Inspect',mode==='alpha'?alpha:mode==='model'?model:guide)
+ rings(context(by('Inspect')))
+}
+function difference(fg,bg,mask){
+ const w=fg.width,h=fg.height,p=context(fg).getImageData(0,0,w,h),q=context(bg).getImageData(0,0,w,h)
+ const heat=by('Heat');heat.width=w;heat.height=h
+ for(let i=0;i<p.data.length;i+=4){
+  const x=p.data,y=q.data,z=Math.min(5,Math.sqrt(((x[i]-y[i])**2+(x[i+1]-y[i+1])**2+(x[i+2]-y[i+2])**2)/3)/20)
+  const j=Math.min(4,Math.floor(z)),f=z-j,a=mask.data[i+3]/255
+  for(let k=0;k<3;k++){
+   x[i+k]=palette[j][k]*(1-f)+palette[j+1][k]*f
+   mask.data[i+k]=[73,87,107][k]*a+[119,242,216][k]*(1-a)
+  }
+  mask.data[i+3]=255
+ }
+ context(heat).putImageData(p,0,0)
+ alpha=surface(w,h);context(alpha).putImageData(mask,0,0)
+}
+const partNames={bridge:'鼻背',tip:'鼻尖',base:'鼻底',philtrum:'人中',upper:'上唇',lower:'下唇',fold:'颏唇沟',chin:'下巴',
+ nose:'鼻部',nose_base:'鼻底',mouth:'口周','cheek.L':'左颊','cheek.R':'右颊',jaw:'颌部',eyes:'眼周'}
+async function compareClay(r){
+ const frames=[]
+ for(const [name,[src,dst]] of Object.entries(r.pairs)){
+  const a=new Image(),b=new Image()
+  a.src=src;b.src=dst;await Promise.all([a.decode(),b.decode()])
+  if(a.width!==b.width||a.height!==b.height)return
+  const c=surface(576,360),figure=document.createElement('figure')
+  figure.textContent=names[name];figure.append(c);by('Frames').append(figure)
+  const pixels=[a,b].map(img=>{
+   const scale=img.width/340,x=({front:170,oblique:156,side:142})[name]-96
+   const g=context(c)
+   g.fillStyle='#343c48';g.fillRect(0,0,c.width,c.height)
+   g.drawImage(img,x*scale,img.height/2-8*scale,192*scale,120*scale,0,0,c.width,c.height)
+   return g.getImageData(0,0,c.width,c.height)
+  })
+  frames.push([context(c),...pixels])
+ }
+ function fade(value){
+  const f=value/100
+  for(const [g,a,b] of frames){
+   const mix=g.createImageData(a.width,a.height)
+   for(let i=0;i<mix.data.length;i++)mix.data[i]=a.data[i]*(1-f)+b.data[i]*f
+   g.putImageData(mix,0,0)
+  }
+  by('Fade').value=value;by('FadeText').textContent='本稿 '+value+'%'
+ }
+ by('Switch').hidden=false;by('Prev').textContent=r.base.toUpperCase()
+ by('Prev').onclick=()=>fade(0);by('Now').onclick=()=>fade(100)
+ by('Fade').oninput=e=>fade(Number(e.target.value));fade(100)
+}
+async function screening(){
+ const r=data.screen,box=by('Screen')
+ if(!r)return
+ box.hidden=false
+ if(r.unavailable){box.textContent='分区筛查未完成。请检查 Python 依赖、基准快照与头模拓扑。';return}
+ if(r.pairs)compareClay(r).catch(()=>{by('Switch').hidden=true})
+ const img=new Image(),ref=new Image()
+ img.src=r.gray;ref.src=data.views.side[2];await Promise.all([img.decode(),ref.decode()])
+ const a=by('SidePlot'),b=by('FrontPlot'),m=r.motion
+ const [left,right]=[r.cheeks.L,r.cheeks.R]
+ const w=b.width,h=b.height,k=w/226,g=context(b)
+ g.drawImage(img,w/2-170*k,(425-412)*k-img.height/img.width*170*k,340*k,img.height/img.width*340*k)
+ for(const samples of [left,right]){
+  const s=samples[1].peak>=.25&&samples[1].support>=15?samples[1]:samples[0]
+  if(!s.point||s.peak<.25||s.support<15)continue
+  const [x,,z]=s.point
+  g.lineWidth=3;g.strokeStyle='#ffc26f';g.beginPath();g.arc(w/2+x*k,(z-412)*k,9*k,0,2*Math.PI);g.stroke()
+  g.fillStyle='#ffda9f';g.font='600 20px sans-serif';g.textAlign=x>0?'right':'left'
+  g.fillText(s.peak.toFixed(2),w/2+x*k,(z-412)*k-13*k)
+ }
+ by('CheekRead').textContent='10 / 20 mm 跨度　左 '+left.map(s=>s.peak.toFixed(2)).join(' / ')+'　右 '+right.map(s=>s.peak.toFixed(2)).join(' / ')+' mm'
+ by('Facing').textContent='橙圈是斜侧峰值的正面投影。朝前的曲面在 20 mm 跨度下最多约 '+Math.max(left[1].facing,right[1].facing).toFixed(2)+' mm。'
+ const c=context(a),base=r.profile.base
+ c.fillStyle='#12202e';c.fillRect(0,0,a.width,h)
+ c.drawImage(ref,49,424,65,66,0,0,320,h)
+ c.fillStyle='#ffbf673b';c.fillRect(0,(450-424)*h/66,320,8*h/66)
+ c.font='18px sans-serif';c.textAlign='left';c.fillStyle='#c2d0de';c.fillText('参考行      偏后  ←  0  →  偏前',346,35)
+ const scale=Math.min(44,110/Math.max(.1,...base.residual.map(Math.abs)))
+ base.residual.forEach((e,i)=>{
+  const y=52+33*i
+  c.fillStyle='#acc5da';c.fillText(String(i+450),349,y+15)
+  c.fillStyle=e<0?'#86c6ff':'#ffbe73';c.fillRect(521,y,e*scale,16)
+  c.fillText((e>0?'+':'')+e.toFixed(2),647,y+15)
+ })
+ c.fillStyle='#7d92a5';c.fillRect(520,48,1,256)
+ by('BaseRead').textContent='鼻底第 '+base.row+' 行偏'+(base.peak<0?'后 ':'前 ')+Math.abs(base.peak).toFixed(2)+' px　轮廓点距中线 '+Math.abs(base.lateral_px).toFixed(2)+' px'
+ const flags=Object.keys(r.profile).filter(k=>r.profile[k].review)
+ by('Recheck').textContent='侧面连续两行同向偏差超过 1.5 px 的部位　'+(flags.map(k=>partNames[k]).join('、')||'无')
+ by('DeltaRead').textContent='对照 '+r.base.toUpperCase()+'　·　'+m.moved.toLocaleString()+' 个头部顶点移动超过 0.05 mm　·　最大 '+m.peak.toFixed(2)+' mm'
+ for(const [key,[count,peak]] of Object.entries(m.groups)){
+  const item=document.createElement('span')
+  item.style.cssText='display:inline-block;margin-right:1.25em'
+  item.textContent=partNames[key]+' '+count+' 点 / '+peak.toFixed(2)+' mm'
+  by('DeltaRows').append(item)
+ }
+ by('Retro').textContent='相较基准加重的指标　'+(r.regressions.map(k=>partNames[k]).join('、')||'本次取样未检出')+'。分区含过渡区并相互重叠，位移只说明变化范围。'
+ for(const [id,v,p] of [['ToJaw','front','jaw'],['ToBase','side','nose']])by(id).onclick=()=>{
+  view=v;part=p;select();by('Views').scrollIntoView({block:'start'})
+ }
+}
+async function audit(){
+ const scan=data.scan,root=by('Audit')
+ if(!scan||!data.views.front)return
+ root.hidden=false
+ const grid=document.createElement('div');grid.className='cChecks';root.append(grid)
+ function item(title,detail,warn){
+  const cell=document.createElement('div'),b=document.createElement('b'),desc=document.createElement('span')
+  b.className=warn?'warn':'';b.textContent=title+(warn?' · 复看':'');desc.textContent=detail
+  cell.append(b,desc);grid.append(cell)
+ }
+ if(scan.widths.length===6&&scan.corners.length===10&&scan.troughs.length){
+  const diff=scan.widths.map(([y,r,x])=>x-r),avg=diff.reduce((s,x)=>s+Math.abs(x),0)/diff.length
+  const worst=diff.reduce((a,b)=>Math.abs(a)>Math.abs(b)?a:b)
+  item('下颌宽度','六层平均偏差 '+avg.toFixed(1)+' px，最大'+(worst>0?'偏宽 ':worst<0?'偏窄 ':' ')+Math.abs(worst)+' px',avg>4||Math.abs(worst)>6)
+  const drop=Math.max(...scan.corners.map(r=>r[2])),rows=scan.corners.filter(r=>r[2]>.45).length
+  item('口角外侧','反向落差 '+drop.toFixed(2)+' mm，左右共 '+rows+' 条截线超过 0.45 mm',rows>=3||drop>.8)
+  const worstSag=scan.troughs.reduce((a,b)=>a[1]>b[1]?a:b)
+  const [,sag,x,d,h]=worstSag
+  item('颊颌斜俯视 · 单方向','垂直截线最大值 '+Math.max(0,sag).toFixed(2)+' mm，'+(x<0?'右':'左')+'侧第 '+Math.round(h)+' 行',sag>.3)
+ }else item('剖面缺失','重新检查头部标定和取样范围',true)
+ // Compare apparent lip height at three chroma thresholds. This is an image cue only.
+ const [cx,cy,...images]=data.views.front
+ const heights=await Promise.all(images.map(async(src,i)=>{
+  const img=new Image();img.src=src;await img.decode()
+  const c=surface(img.width,img.height),g=context(c),k=i?img.width/340:1
+  g.drawImage(img,0,0);const rgb=g.getImageData(0,0,c.width,c.height).data
+  const values=[]
+  for(const x of [-8,-5,0,5,8])for(const threshold of [47,55,63]){
+   const active=[]
+   for(let y=465;y<=506;y++){
+    const col=Math.floor((i?c.width/2:cx)+k*x),row=Math.floor((i?c.height/2:cy)+(y+.5-425)*k)
+    const p=4*(row*c.width+col)
+    if(rgb[p]-rgb[p+1]>threshold)active.push(y)
+   }
+   if(active.length>5)values.push(active.at(-1)-active[0]+1)
+  }
+  return values.length>=10?values.sort((a,b)=>a-b)[Math.floor(values.length/2)]:null
+ }))
+ const [a,b]=heights
+ item('正面唇色高度',a&&b?'模型 '+b+' px，原图 '+a+' px。颜色也会影响边界。':'未识别到稳定的唇色边界',!a||!b||Math.abs(a-b)>=2)
+ const note=document.createElement('p')
+ note.textContent='橙色提醒回看。前两项用正面标定，颊颌取双侧斜俯剖面。阈值仅用于本角色排查，需结合换光灰模和转面判断。'
+ root.append(note)
+}
+function profile(ref,render){
+ const report=by('Report')
+ report.replaceChildren()
+ if(view!=='side'){
+  report.textContent=view==='turn'?'这是生成的辅助角度，不参与量取。':'正侧视图提供分段轮廓偏差。当前视图只对比投影和色差。'
+  return
+ }
+ const scale=340/render.width
+ const r=surface(ref.width,ref.height),m=surface(render.width,render.height)
+ context(r).drawImage(ref,0,0);context(m).drawImage(render,0,0)
+ const gray=context(r).getImageData(53,400,63,124).data
+ const opacity=context(m).getImageData(0,0,m.width,m.height).data
+ for(const [title,lo,hi] of [['鼻背',400,430],['鼻尖',440,448],['鼻底',450,458],['人中',458,469],['上唇',469,481],['下唇前端',487,494],['颏唇沟',501,512],['下巴',514,524]]){
+  let sum=0,count=0,peak=0,peakRow=lo,absSum=0
+  for(let y=lo;y<hi;y++){
+   let edge=0,best=0,x=0
+   for(let i=1;i<63;i++){
+    const p=((y-400)*63+i)*4,d=gray[p]-gray[p-4]
+    if(d>best){edge=53+i;best=d}
+   }
+   const row=Math.floor((y+.5-423)/scale+m.height/2)
+   while(x<m.width&&opacity[(row*m.width+x)*4+3]<=127)x++
+   if(best<10||x===0||x===m.width)continue
+   const err=edge-(125+(x-m.width/2)*scale)
+   sum+=err;absSum+=Math.abs(err);count++
+   if(Math.abs(err)>Math.abs(peak)){peak=err;peakRow=y}
+  }
+  const value=sum/count,label=document.createElement('span'),b=document.createElement('strong')
+  label.title='参考行 '+lo+'–'+(hi-1)+(count?'　平均绝对差 '+(absSum/count).toFixed(2)+' px':'')
+  b.textContent=count===hi-lo?(value>=0?'+':'')+value.toFixed(2):'—'
+  if(count===hi-lo&&Math.abs(peak)>1.5)b.textContent+='　峰值 '+(peak>=0?'+':'')+peak.toFixed(2)+' @'+peakRow
+  b.style.color=Math.abs(peak)<1.5?'#d6e1ec':peak>0?'#ffb47d':'#83cdff'
+  label.textContent=title;label.append(b);report.append(label)
+ }
+ if(part==='lip'||part==='seam'){
+  // Integrate uncovered area in the fixed 8 x 6 reference-pixel window.
+  // Include partial edge pixels when comparing different render resolutions.
+  const x0=(94-125)/scale+m.width/2,y0=(480-423)/scale+m.height/2
+  const x1=x0+8/scale,y1=y0+6/scale
+  let background=0
+  for(let y=Math.floor(y0);y<y1;y++)for(let x=Math.floor(x0);x<x1;x++){
+   const dx=Math.min(x+1,x1)-Math.max(x,x0),dy=Math.min(y+1,y1)-Math.max(y,y0)
+   background+=dx*dy*(1-opacity[(y*m.width+x)*4+3]/255)
+  }
+  const gap=document.createElement('span')
+  gap.textContent='唇缝平均透光宽度 '+(background*scale*scale/8).toFixed(2)+' px'
+  gap.title='原图横坐标 94–102、纵坐标 480–486 内的等效背景厚度。只比较同机位的投影。'
+  report.append(gap)
+ }
+}
+async function select(){
+ stop();const seq=++token
+ stroke=null;by('Undo').disabled=by('Save').disabled=true
+ panel.setAttribute('aria-busy','true');by('Play').disabled=by('Range').disabled=true
+ mark('Views',view);mark('Parts',part)
+ const [cx,cy,refSrc,renderSrc]=data.views[view]
+ const [ref,render]=[new Image(),new Image()]
+ ref.src=refSrc;render.src=renderSrc
+ try{await Promise.all([ref.decode(),render.decode()])}
+ catch(e){if(seq===token)by('Note').textContent='图像未能解码，请检查参考和渲染。';return}
+ if(seq!==token)return
+ const [a,b,c]=positions[view]
+ const [left,top,width,height]={face:[a-123,19.5,246,244],eye:[b-103,50,206,81],nose:[c-55,78,110,104],lip:[c-66,111,132,130],seam:[c-45,165,90,54],jaw:[a-115,152,230,112]}[part]
+ const w=640,h=Math.round(height*w/width),s=w/width
+ model=surface(w,h);guide=surface(w,h)
+ const ctx=context(model),g=context(guide)
+ ctx.drawImage(render,-left*s,-top*s,340*s,340*s*render.height/render.width)
+ const mask=ctx.getImageData(0,0,w,h)
+ ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#393b43';ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation='source-over'
+ g.fillStyle='#393b43';g.fillRect(0,0,w,h)
+ const aux=view==='turn',rw=aux?839.84*340/608:ref.width
+ g.drawImage(ref,((aux?24.3*340/608:170-cx)-left)*s,((aux?-111.9*340/608:237*340/608-cy)-top)*s,rw*s,rw*s*ref.height/ref.width)
+ difference(model,guide,mask);profile(ref,render);redraw()
+ by('Title').textContent=names[view]+' · '+by('Parts').querySelector('[aria-pressed=true]').textContent
+ by('Note').textContent=view==='side'?'这里按渲染边界逐行计算，峰值标出参考行。正值向前，负值向后。上方网格截面的取样和像素边界有小幅差别。':'往返播放时先盯住一个轮廓点，再看邻近结构的相对变化。'
+ by('Play').disabled=by('Range').disabled=false;panel.setAttribute('aria-busy','false')
+}
+by('Version').textContent=data.tag+' · 同机位静态渲染'
+for(const k of Object.keys(data.views)){
+ const b=document.createElement('button');b.value=k;b.textContent=names[k];by('Views').append(b)
+ b.onclick=()=>{view=k;select()}
+}
+for(const b of by('Parts').children)b.onclick=()=>{part=b.value;select()}
+for(const b of by('Mode').children)b.onclick=()=>{mode=b.value;if(model)inspect()}
+screening().catch(()=>{by('Screen').textContent='无法绘制分区结果，请检查配套图和筛查数据。'})
+audit().catch(()=>{by('Audit').textContent='自动复查未完成，请检查图像和剖面数据。'})
+select()
+})()
+</script>

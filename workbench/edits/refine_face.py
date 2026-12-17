@@ -167,6 +167,217 @@ elif stage=='lips':
     depth=.46*low*taper-.24*low*soft(x,0.,11.)+.35*corner
     height=.67*soft(x,0.,21.)*low-.16*corner*(h-484.5)+.23*corner
     add(head,'LipTaper',motion(dx,depth,height),lip=True)
+elif stage=='rest_lips':
+    prop('LipLine',1.,'放缓唇缝中央弧度，延长嘴角并保留唇珠')
+    prop('LipProfile',1.,'微收上下唇前缘，保留正面的下唇厚度')
+    # Keep both sides of the slit together while easing the central dip.
+    seam=soft(h,485.,11.)*ramp(d,119.,106.)
+    side=ramp(x,3.,13.)*ramp(x,37.,24.)
+    corners=soft(h,485.,15.)*ramp(d,119.,107.)*ramp(x,10.,26.)*ramp(x,42.,27.)
+    arch=soft(h,474.,9.6)*ramp(d,102.,90.)
+    dy=((.79+.48*ramp(x,13.,21.))*side-.31*soft(x,0.,7.))*seam
+    dy+=arch*(.33*soft(x,8.,6.)-.72*soft(x,0.,6.3))
+    dx=sign*(2.11*corners-.67*soft(x,8.,7.)*arch)
+    add(head,'LipLine',motion(dx,0.,dy),lip=True)
+    # In profile the two projected peaks sit too far forward. Fade before the wet line.
+    top=ramp(h,461.,473.)*ramp(h,486.,478.)*ramp(d,96.,84.)*ramp(x,24.,10.)
+    bottom=ramp(h,485.,494.)*ramp(h,515.,497.)*ramp(d,111.,94.)*ramp(x,27.,10.)
+    add(head,'LipProfile',motion(0.,1.90*top+2.67*bottom,0.),lip=True)
+elif stage=='profile_flow':
+    prop('NasalArc',1.,'放缓眉间到鼻背的坡面，轻抬鼻尖')
+    prop('AlarTurn',1.,'略收鼻翼，提起鼻孔边缘与鼻小柱')
+    prop('LipRoll',1.,'提起上唇缘，保留唇珠与人中脊')
+    prop('InnerRim',1.,'将唇珠内侧的回勾铺回口内')
+    prop('CornerArc',1.,'柔化唇缝两端的弧线')
+    prop('LowerPad',1.,'调整下唇圆度与颏唇沟的过渡')
+    if 'LipProfile' not in head:raise ValueError('Expected fitted neutral lips')
+    # The registered tip is almost coincident. Shape the slope above it first.
+    bridge=soft(x,0.,18.)*ramp(d,111.,92.)
+    slope=(-.52*soft(h,390.,19.)+.90*soft(h,417.,24.)+1.47*soft(h,432.,11.7))*bridge
+    tip=ramp(d,82.,69.)*soft(h,443.,13.)
+    pinch=-.092*sx*tip*soft(x,0.,15.)
+    add(head,'NasalArc',motion(pinch,slope-.22*tip,-.43*tip))
+    # Lift the free rim in the middle of the opening, easing off at both ends.
+    wing=soft(x,14.8,11.)*soft(h,445.,13.)*ramp(d,96.,86.)*ramp(d,69.,78.)
+    rim=ramp(x,3.,9.)*ramp(x,19.,15.)*soft(d,82.,12.6)*soft(h,449.6,7.5)
+    column=soft(x,0.,6.2)*soft(h,455.,6.5)*ramp(d,88.,78.)
+    return_plane=soft(x,0.,9.4)*soft(h,453.3,8.)*ramp(d,86.,74.)
+    add(head,'AlarTurn',motion(-.68*sign*wing,.38*wing-.63*column-1.07*return_plane,
+                              -.94*rim-.24*wing-.66*column+.68*return_plane))
+    # The bow and central bead turn out separately from the two lateral lobes.
+    arch=soft(h,474.8,10.2)*ramp(x,21.,8.)*ramp(d,102.,88.)
+    ridge=soft(x,4.2+.19*(h-463.),4.5)*soft(h,464.7,8.5)*ramp(d,94.,87.)
+    side=soft(h,477.,8.8)*soft(x,10.,9.)*ramp(d,100.,89.)
+    bead=soft(x,0.,7.8)*soft(h,480.6,6.2)*ramp(d,95.,88.)
+    roll=ramp(h,473.,480.7)*ramp(h,486.,482.1)*ramp(d,96.,87.)*ramp(x,16.,3.)
+    dd=-.44*ridge+.50*side-.69*bead+1.91*roll+.28*soft(h,470.,5.)*soft(x,0.,10.)
+    dd-=.65*soft(h,466.4,5.8)*soft(x,0.,10.)*ramp(d,90.,86.)
+    add(head,'LipRoll',motion(0.,dd,-1.15*arch+.17*bead),lip=True)
+    # The two sides of the folded lip sit almost on top of each other.
+    # Walk the V57 quad strips so the inner wall can recede independently.
+    quad=np.empty((len(head.data.polygons),4),'i')
+    head.data.loops.foreach_get('vertex_index',quad.ravel())
+    around={}
+    for face in quad[(x[quad]<22).all(1)&(abs(h[quad]-482)<11).all(1)]:
+        for j,u in enumerate(face):
+            around.setdefault(u,{})[face[j-1]]=face[(j+1)%4]
+    offset=np.zeros_like(p)
+    for mid,across,back,up in [(24114,48638,.12,.08),(24113,48635,.52,.24),
+            (24112,48632,1.36,.57),(3249,8083,2.38,1.06),(6949,59674,3.26,.46),
+            (6948,59675,3.14,.21),(6947,59676,2.42,.10),(3248,17150,1.53,0.),
+            (7950,59629,.66,0.)]:
+        if x[mid]>.5 or across not in around[mid]:raise ValueError('Unexpected lip topology')
+        for nxt in (across,around[mid][around[mid][across]]):
+            u,v=mid,nxt
+            while x[u]<15.5:
+                offset[u]=np.array([0.,back,-up])*ramp(x[u],15.5,2.)
+                u,v=v,around[v][around[v][u]]
+    offset[:,2]+=.34*soft(x,10.5,7.8)*soft(h,483.45,2.9)*ramp(d,105.,98.)
+    add(head,'InnerRim',offset,lip=True)
+    seam=soft(h,485.,8.5)*ramp(d,120.,106.)
+    turn=.38*soft(x,25.,7.8)-.34*soft(x,17.,8.4)
+    corner=seam*soft(x,26.,7.2)
+    add(head,'CornerArc',motion(.26*sign*corner,.84*corner,turn*seam),lip=True)
+    # Round the upper part of the pad, then soften the abrupt change below it.
+    front=ramp(d,112.,100.)
+    pad=soft(h,492.9,7.4)*ramp(x,25.,12.)*front
+    base=soft(h,499.1,9.2)*ramp(x,26.,12.)*front
+    fold=(.57*soft(h,501.5,11.5)-.19*soft(h,508.,9.))*ramp(x,32.,14.)*ramp(d,122.,105.)
+    lobe=soft(x,13.,9.5)*soft(h,495.,7.8)*front
+    dd=1.01*base+(.15-1.09*soft(x,10.8,9.6))*pad+fold
+    tip=ramp(h,485.1,489.8)*ramp(h,498.5,492.)*ramp(d,98.,93.)
+    dd-=1.28*tip*ramp(x,16.,4.)
+    add(head,'LowerPad',motion(.98*sign*lobe,dd,-.69*base-.32*pad+.74*lobe),lip=True)
+elif stage=='lip_overlap':
+    if 'InnerRim' not in head:raise ValueError('Expected the fitted inner rim')
+    prop('LipContact',1.,'调整唇珠与下唇上缘的前后遮挡')
+    prop('LipCushion',1.,'托起下唇两侧，留住中央圆度')
+    prop('CornerWrap',1.,'让口角顺着口轮廓向后收束')
+    # Use the original lip face sets to separate adjacent, unconnected surfaces.
+    faces=np.empty((len(head.data.polygons),4),'i')
+    head.data.loops.foreach_get('vertex_index',faces.ravel())
+    groups=np.empty(len(faces),'i')
+    head.data.attributes['.sculpt_face_set'].data.foreach_get('value',groups)
+    up,lo=np.zeros((2,len(p)),bool)
+    up[faces[groups==7]]=True
+    lo[faces[groups==22]]=True
+    if not up.any() or not lo.any():raise ValueError('Missing lip face sets')
+    top=up*soft(h,484.5,4.9)*ramp(d,88.,93.)*ramp(d,103.,97.)*ramp(x,19.,6.)
+    rim=lo*soft(h,485.6,4.7)*ramp(d,90.,94.)*ramp(d,112.,105.)*ramp(x,23.,16.)
+    crest=.22+.71*soft(x,13.,10.)
+    flank=up*soft(h,484.,4.5)*soft(x,17.,9.)*ramp(d,111.,103.)
+    roll=up*soft(h,484.,5.5)*ramp(d,88.,97.)*ramp(d,105.,99.)*ramp(x,10.,3.)
+    add(head,'LipContact',motion(0.,1.27*top+1.52*roll-.31*rim,
+                                 .52*top+.22*roll+.24*flank-crest*rim),lip=True)
+    pad=soft(h,494.9,8.4)*ramp(x,25.,13.)*ramp(d,111.,100.)
+    wing=soft(x,12.5,11.)*soft(h,492.5,8.7)*ramp(d,110.,100.)
+    ledge=soft(h,490.8,6.8)*ramp(d,97.,93.)*ramp(x,14.,7.)
+    add(head,'LipCushion',motion(.91*sign*wing,.92*ledge-.35*wing,
+                                 (1.29-.73*ramp(x,2.,16.))*pad),lip=True)
+    corner=soft(x,27.,18.)*soft(h,485.4,17.)*ramp(d,138.,117.)
+    add(head,'CornerWrap',motion(-.46*sign*corner,2.37*corner,-.24*corner),lip=True)
+elif stage=='form_turn':
+    if 'LipContact' not in head:raise ValueError('Expected fitted lip overlap')
+    prop('BrowTurn',1.,'顺着眉弓放缓眉峰转折，保留眉头厚度')
+    prop('LateralLid',1.,'眼尾沿眼眶向后转，眉下与颧上缘衔接')
+    prop('AlarCurl',1.,'鼻翼绕过鼻孔后缘，柔和接回面颊')
+    prop('MouthTurn',1.,'让口角随口周曲面后转，保持唇缝中央遮挡')
+    prop('ChinBlend',1.,'缓和下唇两侧至颏唇沟的前后落差')
+    # Use the same field for the skin and the brows, and a separate one
+    # for the outer rim and lash roots. The eyeballs keep their rest pose.
+    def brow(q):
+        u,v,w=q.T
+        t=abs(u)
+        band=soft(w,365.-.13*(t-54),18.)*ramp(v,168.,143.)*ramp(t,8.,21.)
+        shift=band*(1.7*soft(t,57.,32.)+.64*soft(t,81.,16.))
+        height=band*(1.63*soft(t,60.,25.)-.49*soft(t,29.,17.))
+        return motion(np.sign(u)*shift,shift*ramp(t,16.,90.)*.83,height)
+    def turn(q,s):
+        u,v,w=q.T
+        outer=ramp(s*u,76.,88.)*ramp(s*u,102.,90.)*soft(w,388.,17.)*ramp(v,165.,142.)
+        outer*=ramp(w,393.,387.)
+        return motion(.42*s*outer,2.39*outer,.41*outer)
+    for side,s in sides:
+        ob=obj['Brow.'+side]
+        add(head,'BrowTurn',brow(p)*(s*sx>0)[:,None],side)
+        add(ob,'BrowTurn',brow(cage(ob)),side)
+        u=s*sx
+        shade=soft(h,375.8,8.6)*soft(u,56.,32.)*ramp(d,134.,113.)
+        cheek=soft(h,416.-.15*(u-54.),12.)*soft(u,58.,36.)*ramp(d,146.,119.)
+        add(head,'LateralLid',turn(p,s)+motion(0.,.77*shade-.47*cheek,0.),side)
+        for name in ('Upper rim.','Lashes upper.'):
+            ob=obj[name+side]
+            add(ob,'LateralLid',turn(cage(ob),s),side)
+    # Round the shoulder behind the nostril without widening the bridge.
+    wing=soft(h,445.3,10.2)*soft(x,15.4,8.7)*ramp(d,96.,84.)*ramp(d,70.,77.)
+    turnback=soft(x,19.8,9.8)*soft(h,442.6,15.1)*ramp(d,106.,91.)
+    rim=soft(x,11.,7.6)*soft(h,450.1,5.5)*soft(d,82.5,10.4)
+    base=soft(x,0.,6.5)*soft(h,454.5,6.8)*ramp(d,88.,78.)
+    shoulder=soft(x,14.4,6.7)*soft(h,442.1,7.4)*ramp(d,89.,80.)
+    add(head,'AlarCurl',motion(sign*(.73*wing+.21*rim),.96*wing+.71*turnback-.66*base-1.01*shoulder,
+                               .89*wing-.46*rim+.23*base))
+    # Keep the central seam and pad full. Turn the corners in depth over a
+    # broader area than the visible vermilion to avoid punching a dimple.
+    corner=soft(x,26.8,21.)*soft(h,484.3,19.5)*ramp(d,139.,116.)
+    cheek=soft(x,40.,32.)*soft(h,471.,42.)*ramp(d,158.,121.)
+    add(head,'MouthTurn',motion(-.39*sign*corner,1.82*corner+.68*cheek,-.24*corner),lip=True)
+    pad=ramp(d,113.,100.)*ramp(x,26.,10.)*ramp(h,485.,491.)
+    roll=pad*(.71*soft(h,490.8,8.8)+1.38*soft(h,505.,13.))
+    sidepad=soft(x,13.,13.)*soft(h,497.,9.3)*ramp(d,113.,99.)
+    add(head,'ChinBlend',motion(-.49*sign*sidepad,roll-.22*sidepad,
+                                .48*pad*soft(h,496.3,8.)-.31*sidepad),lip=True)
+elif stage=='perioral':
+    if 'MouthTurn' not in head:raise ValueError('Expected the fitted neutral face')
+    prop('CornerSupport',1.,'减轻口角外侧的凹陷，保留唇缝末端的小折口')
+    prop('LipPetal',1.,'减小上下唇高度，淡化两侧唇瓣的台阶')
+    prop('CheekEase',1.,'收顺颊侧体积，保留颧部和耳前过渡')
+    prop('JawTaper',1.,'下颌沿两侧逐渐内收，颏尖位置不变')
+    prop('JawSurface',1.,'沿下颌体补顺颊部至下缘的浅凹')
+    # Ease the broad hollow first. Leave a short fold at the slit itself.
+    hollow=soft(x,28.,18.)*soft(h,485.1,18.8)*ramp(d,136.,117.)
+    fold=soft(h,485.1,3.1)*soft(x,25.,6.8)
+    add(head,'CornerSupport',motion(0.,-3.46*hollow*(1.-.15*fold),0.),lip=True)
+    # Compress the outer lip around the seam, fading out on the inner lining.
+    band=ramp(x,29.,15.)*ramp(d,122.,102.)
+    above=soft(h,474.,13.3)*band
+    below=soft(h,497.,12.3)*band
+    sidepad=soft(x,13.,11.)*soft(h,494.,9.8)*ramp(d,109.,98.)
+    edge=soft(x,23.,17.)*soft(h,485.,16.)*ramp(d,131.,112.)
+    protect=1.-soft(h,485.2,5.)*ramp(x,23.,13.)
+    height=(1.69*above-1.59*below-.41*sidepad)*protect
+    depth=(.49*above+.10*below+1.53*sidepad)*protect
+    add(head,'LipPetal',motion(-sign*(.29*edge+.34*sidepad),depth,height),lip=True)
+    cheek=ramp(x,37.,79.)*ramp(x,106.,95.)*soft(h,452.,58.)*ramp(d,216.,157.)
+    turn=soft(x,53.,28.)*soft(h,473.,39.)*ramp(d,164.,123.)
+    add(head,'CheekEase',motion(-sign*2.37*cheek,.92*turn,0.))
+    # A small rise on the oblique edge also narrows the front silhouette.
+    lower=ramp(h,450.,503.)*ramp(h,538.,517.)*ramp(x,10.,37.)*ramp(x,93.,65.)
+    lower*=ramp(d,102.,135.)*ramp(d,225.,170.)
+    add(head,'JawTaper',motion(-2.68*sign*lower,0.,-1.82*lower))
+    # Follow the sloping body of the mandible, leaving the neck and ear fixed.
+    path=484.-.57*(d-172.)-.004*(d-172.)**2
+    surface=np.exp(-.5*((h-path)/11.8)**2)*ramp(x,40.,64.)*ramp(x,101.,89.)
+    surface*=ramp(d,122.,157.)*ramp(d,232.,208.)
+    rear=np.exp(-.5*(((d-197.)/22.)**2+((h-path+12.)/16.)**2))
+    rear*=ramp(x,56.,76.)*ramp(x,105.,91.)*ramp(d,233.,208.)
+    ledge=soft(d,178.,61.)*soft(h,path+16.,24.)*ramp(x,48.,69.)*ramp(x,98.,84.)
+    sweep=1.33*surface+1.97*rear-1.05*ledge
+    sweep+=.71*soft(d,206.,25.)*soft(h,path+5.7,17.)*ramp(x,61.,77.)*ramp(x,99.,88.)
+    add(head,'JawSurface',motion(sign*sweep,-.21*sweep,.43*sweep))
+elif stage=='alar_turn':
+    if 'JawSurface' not in head:raise ValueError('Expected the supported lower face')
+    prop('NoseUnder',1.,'微调鼻小柱转向人中的弧度，不改鼻尖')
+    prop('CheekTurn',1.,'舒缓颊侧至下颌后缘的转折')
+    central=ramp(x,8.6,2.1)*ramp(h,447.,453.)*ramp(h,461.3,456.6)
+    under=central*np.exp(-.5*((d-75.9)/3.35)**2)
+    apex=central*soft(d,67.3,4.1)
+    add(head,'NoseUnder',motion(0.,.86*apex-.26*under,.77*under))
+    # The rear lip of the shallow hollow is carried by the plane behind it.
+    body=ramp(x,48.,63.)*ramp(x,93.,84.)*ramp(h,450.,465.)*ramp(h,509.,498.)
+    sweep=soft(h,484.-.42*(d-184.),23.)*body
+    seat=soft(d,177.,25.)
+    rim=soft(d,201.,16.)*ramp(d,214.,209.)
+    add(head,'CheekTurn',motion(sign*sweep*(.55*seat-.85*rim),0.,.21*sweep*seat))
 elif stage=='socket':
     prop('SocketBlend',.82,'眉下至上睑的浅弧与外眼窝过渡')
     prop('EyeSeat',.60,'眼球与虹膜共同后移，闭合时退出')

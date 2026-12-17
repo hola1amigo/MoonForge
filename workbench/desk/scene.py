@@ -73,12 +73,13 @@ def render(request):
     s=bpy.context.scene
     r=s.render
     yaw=float(request.get('yaw',0))
+    pitch=float(request.get('pitch',0))
     area=request.get('area','face')
     x,h,depth,span,ratio=request['frame']
     width=int(request.get('width',512))
     samples=int(request.get('samples',4))
-    if not (192<=width<=1400 and 1<=samples<=48 and -180<=yaw<=180):
-        raise ValueError('width 192..1400, samples 1..48, yaw -180..180')
+    if not (192<=width<=1400 and 1<=samples<=48 and -180<=yaw<=180 and -80<=pitch<=80):
+        raise ValueError('width 192..1400, samples 1..48, yaw -180..180, pitch -80..80')
     hidden=request.get('hide',[])
     for name in hidden:
         ob=s.objects.get(name)
@@ -93,7 +94,8 @@ def render(request):
            for ob in c.all_objects if ob.type in ('MESH','CURVE')} if bare else set()
     if bare and (not locks or 'Head' in locks):raise ValueError('Check hair collections')
     path=str(mcp_output_path(request['file']))
-    view=Vector((math.sin(math.radians(yaw)),-math.cos(math.radians(yaw)),0))
+    az,el=math.radians(yaw),math.radians(pitch)
+    view=Vector((math.sin(az)*math.cos(el),-math.cos(az)*math.cos(el),math.sin(el)))
     cam=bpy.data.objects['front'].copy()
     cam.data=cam.data.copy()
     s.collection.objects.link(cam)
@@ -140,7 +142,7 @@ def render(request):
         setprops(r.image_settings,file_format='PNG')
         setprops(s.cycles,device=device,samples=samples,seed=7,use_animated_seed=False)
         bpy.ops.render.render(write_still=True)
-        return dict(pid=os.getpid(),file=path,area=area,yaw=yaw,device=device,hidden=hidden,hair_hidden=len(locks),clay=clay,light=light,
+        return dict(pid=os.getpid(),file=path,area=area,yaw=yaw,pitch=pitch,device=device,hidden=hidden,hair_hidden=len(locks),clay=clay,light=light,
                     seconds=round(time.monotonic()-t,3))
     finally:
         for ob,k,value in reversed(saved): setattr(ob,k,value)

@@ -7,6 +7,12 @@ if (-not (Test-Path -LiteralPath $python)) {
     $python = (Get-Command python.exe -CommandType Application -ErrorAction Stop).Source
 }
 $entry = Join-Path $PSScriptRoot 'trial.py'
+if ($args.Count -gt 0 -and $args[0] -eq '--screen') {
+    $rest = @($args | Select-Object -Skip 1)
+    & $python -I -B (Join-Path $PSScriptRoot 'screen.py') @rest
+    if ($LASTEXITCODE -ne 0) {throw 'MoonForge screening failed'}
+    return
+}
 if ($MyInvocation.ExpectingInput) {
     $input | & $python -B -S $entry @args
 } else {

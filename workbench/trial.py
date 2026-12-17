@@ -2,6 +2,7 @@
 import argparse
 import re
 import project
+from regions import BOXES, check_stroke
 import asyncio
 import base64
 import hashlib
@@ -147,6 +148,18 @@ async def trial(env):
                             report=await inspect(tag+'_socket','desk/socket_gap.py')
                             print(json.dumps(report),flush=True)
                             continue
+                        if action=='screen':
+                            focus=request.pop('focus',[])
+                            if request or not isinstance(focus,list) or any(k not in BOXES for k in focus):
+                                raise ValueError('Use focus as a list of registered regions')
+                            orbit=out/(tag+'_snapshot.bin')
+                            await inspect(tag+'_snapshot','desk/orbit.py',file=str(orbit),basic=True)
+                            report=project.screen(orbit,version,focus)
+                            write(tag+'_screen.json',report)
+                            print(json.dumps(dict(base=version,seconds=report['seconds'],motion=report['motion'],
+                                regressions=report['regressions'],review=report['review'],
+                                cheeks=report['cheeks'])),flush=True)
+                            continue
                         if action in ('study','section','orbit'):
                             device=request.pop('device','CPU') if action=='study' else 'CPU'
                             if device not in ('CPU','GPU'):raise ValueError('Expected CPU or GPU')
@@ -202,7 +215,7 @@ async def trial(env):
                         if action in ('render','quick'):
                             if request.get('device','CPU') not in ('GPU','CPU'):raise ValueError('Expected CPU or GPU')
                             fields={'area','yaw','width','samples','refresh','device','hide'}
-                            if action=='render':fields.update(('hide_hair','clay','light'))
+                            if action=='render':fields.update(('hide_hair','clay','light','pitch'))
                             if set(request)-fields:raise ValueError('Unknown render field')
                             if 'hide' in request:
                                 names=request['hide']
@@ -292,6 +305,9 @@ async def trial(env):
                                 for field in ('object','source','mode','distance'):
                                     request.pop(field,None)
                                 dry=request.pop('dry_run',True)
+                                if 'focus' in request:
+                                    check_stroke(request.pop('focus'),request['path'],request['radius'],
+                                                 request.get('symmetry','none'),request.get('curve',False))
                                 if not isinstance(dry,bool):
                                     raise ValueError('dry_run must be a boolean')
                                 report=await recipe(tag+'_preflight','sculpt-stroke',layer=layer,source='mix',

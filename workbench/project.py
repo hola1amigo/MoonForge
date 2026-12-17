@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import re
+import subprocess
+import sys
 import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,6 +75,55 @@ def orbit_panel(path):
             raise ValueError('Invalid brow profiles in contacts.json. Re-export orbit or study.')
     return template.replace('BROW_PROFILES',json.dumps(profiles)).replace('ORBIT_DATA',base64.b64encode(path.read_bytes()).decode('ascii'))
 
+def screen(orbit,base,focus=()):
+    """Use the host's numerical packages without loading them in the MCP process."""
+    cmd=[sys.executable,'-I','-B',str(ROOT/'workbench/screen.py'),'--base',base,'--snapshot',str(orbit)]
+    if focus:cmd+=['--focus',*focus]
+    r=subprocess.run(cmd,capture_output=True,text=True,timeout=45)
+    if r.returncode:raise ValueError('Screen failed: '+r.stderr.strip().splitlines()[-1][:200])
+    report=json.loads(r.stdout)
+    return dict(base=base,seconds=report['seconds'],baseline=report['baseline'],
+                **next(iter(report['results'].values())))
+
+def comparison(tag,study):
+    """Bundle registered plates, so reading pixels also works from a local HTML file."""
+    folder=ROOT/'references/02_头部'
+    views={}
+    def png(path):
+        return 'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode('ascii')
+    for key,cx,cy,ref,portrait in [
+            ('side',125,423,folder/'03_头部左侧.png','portrait_90'),
+            ('oblique',286.5-178.5*math.sin(math.pi/8),425,folder/'05_头部前斜.png','portrait_22'),
+            ('front',317.5,425,folder/'02_头部正面.png','portrait'),
+            ('turn',0,0,ROOT/'review/v40_reference_60_ai.png','portrait_60')]:
+        image=study/(portrait+'.png')
+        if not image.is_file():image=study/(key+'.png')
+        if ref.is_file() and image.is_file():
+            views[key]=[cx,cy,png(ref),png(image)]
+    if 'side' not in views:return ''
+    template=(ROOT/'workbench/comparison.html').read_text(encoding='utf8')
+    sections=study/'sections.json'
+    scan=json.loads(sections.read_text(encoding='utf8'))['jaw'].get('scan') if sections.is_file() else None
+    extra=None
+    if scan and (study/'orbit.bin').is_file() and (study/'front_bare_clay.png').is_file():
+        try:
+            checks=study/'checks.json'
+            base=json.loads(checks.read_text(encoding='utf8'))['parent'] if checks.is_file() else tag
+            extra=screen(study/'orbit.bin',base)
+            extra['gray']=png(study/'front_bare_clay.png')
+            # Compare like-for-like study frames, separate from the concept overlay.
+            pairs={}
+            for angle in ('front','oblique','side'):
+                name=angle+'_bare_clay.png'
+                old=version_path(base).with_name(name)
+                if old.is_file() and (study/name).is_file():
+                    pairs[angle]=[png(old),png(study/name)]
+            if len(pairs)==3:extra['pairs']=pairs
+        except (KeyError,ValueError,OSError,subprocess.TimeoutExpired):
+            extra={'unavailable':True}
+    return template.replace('COMPARE_DATA',json.dumps(dict(tag=tag.upper(),views=views,scan=scan,screen=extra)))
+
+
 def viewer(tag, step, data, nav='', study=None, base='', refs='', orbit=None):
     page = (ROOT/'workbench/viewer.html').read_text(encoding='utf8')
     if study is not None:
@@ -84,8 +135,11 @@ def viewer(tag, step, data, nav='', study=None, base='', refs='', orbit=None):
         panel=(ROOT/'workbench/study.html').read_text(encoding='utf8')
         page=page.replace('<!--STUDY-->',panel.replace('STUDY_BASE',base).replace('REF_BASE',refs)
                           .replace('SECTION_DATA',section))
+    panel=comparison(tag,study) if study is not None else ''
+    if panel:nav='<nav><a href="#compare">动态叠图与差异热力图 ↓</a></nav>'+nav
     return (page.replace('PROJECT_TAG',tag.upper()).replace('FRAME_ID',step)
-            .replace('<!--PROJECT_NAV-->',nav).replace('FIELD_DATA',base64.b64encode(data).decode('ascii')))
+            .replace('<!--PROJECT_NAV-->',nav).replace('FIELD_DATA',base64.b64encode(data).decode('ascii'))
+            .replace('<!--COMPARE-->',panel))
 
 
 def desk_page(tag,study,orbit=None):

@@ -1,4 +1,4 @@
-"""Sample the back of each globe in registered head coordinates, including the equator."""
+"""Sample rear clearance and anterior overlap in registered head coordinates."""
 import math
 import numpy as np
 
@@ -36,6 +36,31 @@ def rear_gap(head, eye, centre, points, triangles):
                 posterior_pair_upper_bound=possible, all_pairs=len(ids))
 
 
+def front_overlap(points, triangles, globe):
+    """Estimate head surface inside the anterior ellipsoid by triangle centroid."""
+    centre = (globe.min(0)+globe.max(0))/2
+    radii = (globe.max(0)-globe.min(0))/2
+    if np.any(radii<=0) or np.max(abs(np.linalg.norm((globe-centre)/radii,axis=1)-1))>.001:
+        raise ValueError('Anterior estimate requires a registered, axis-aligned ellipsoid')
+    faces = points[triangles]
+    vec = faces.mean(1)-centre
+    r = np.linalg.norm(vec/radii,axis=1)
+    inside = (vec[:,1]<0)&(r<1)
+    f = faces[inside]
+    area = np.linalg.norm(np.cross(f[:,1]-f[:,0],f[:,2]-f[:,0]),axis=1)/2/1.43**2
+    depth = (1/r[inside]-1)*np.linalg.norm(vec[inside],axis=1)/1.43
+    # Fixed projected bands, independent of blink. These are not anatomical face sets.
+    x = abs(vec[inside,0]+centre[0])
+    mid = (x>=35)&(x<=68)
+    up = vec[inside,2]<0
+    bands = dict(nasal=x<35,temporal=x>68,upper=mid&up,lower=mid&~up)
+    def sample(mask):
+        return dict(area_mm2=round(float(area[mask].sum()),2),
+                    over_half_mm2=round(float(area[mask&(depth>.5)].sum()),2),
+                    peak_mm=round(float(depth[mask].max(initial=0.)),4))
+    return dict(**sample(np.ones(len(f),bool)),bands={k:sample(v) for k,v in bands.items()})
+
+
 def current():
     from metrics import geometry
     def socket(p):
@@ -47,6 +72,8 @@ def current():
         ep, _, eye = geometry('Eye.'+side)
         centre = (ep.max(0)+ep.min(0))/2
         report[side] = rear_gap(head, eye, centre, points, triangles)
+        report[side]['front'] = front_overlap(points, triangles, ep)
+        report[side]['iris_pairs'] = len(head.overlap(geometry('Iris.'+side)[2]))
     return report
 
 
