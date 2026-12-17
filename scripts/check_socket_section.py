@@ -3,6 +3,7 @@ from pathlib import Path
 root=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(root/'workbench'),str(root/'workbench/desk')]
 import project,metrics,scene
+from socket_gap import rear_gap
 import hashlib
 src=project.resolve()
 candidate=Path(sys.argv[-1]).resolve(strict=True)
@@ -66,6 +67,7 @@ for blink in [0,.25,.5,.75,1]:
             back=b.ray_cast(centre,(0,1,0))[3]
             eye=eb.ray_cast(centre,(0,1,0))[3]
             row[side]=dict(wall_mm=round(back/1.43,4),globe_mm=round(eye/1.43,4),
+                     posterior=rear_gap(b,eb,centre,p,t),
                      rear_deficit_mm=round((eye-back)/1.43,4),
                      eye_pairs=len(b.overlap(eb)),iris_pairs=len(b.overlap(ib)))
             if s==1 and blink in (0.,.5,1.):

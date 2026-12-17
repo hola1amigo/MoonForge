@@ -142,6 +142,11 @@ async def trial(env):
                             if values is not None:cache.clear()
                             continue
                         if invalid:raise ValueError('Check drivers with status or reset first: '+str(invalid))
+                        if action=='socket_gap':
+                            if request:raise ValueError('socket_gap reads the current pose without arguments')
+                            report=await inspect(tag+'_socket','desk/socket_gap.py')
+                            print(json.dumps(report),flush=True)
+                            continue
                         if action in ('study','section','orbit'):
                             device=request.pop('device','CPU') if action=='study' else 'CPU'
                             if device not in ('CPU','GPU'):raise ValueError('Expected CPU or GPU')

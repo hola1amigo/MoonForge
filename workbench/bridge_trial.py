@@ -13,6 +13,7 @@ root = Path(__file__).resolve().parent
 session = Path(os.environ['MF_TRIAL'])
 assert Path(bpy.data.filepath).resolve() == session / 'input.blend'
 sys.path.insert(0, str(root / 'packages' / 'blender_mcp_server'))
+sys.path.insert(0, str(root / 'desk'))
 from _addon.runtime import runtime
 
 def fingerprint():

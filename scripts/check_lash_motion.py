@@ -12,7 +12,9 @@ src=project.resolve()
 candidate=Path(sys.argv[-1]).resolve(strict=True)
 bpy.ops.wm.open_mainfile(filepath=str(candidate),load_ui=False,use_scripts=False)
 initial=state()
-if 'Head.MarginRound' in initial['controls']:
+if 'Head.SocketRoom' in initial['controls']:
+    fields=('SocketRoom',)
+elif 'Head.MarginRound' in initial['controls']:
     fields=tuple(k for k in ('OrbitalWall','OrbitalTurn','MarginRound','LashRhythm') if 'Head.'+k in initial['controls'])
 elif 'Head.LidSweep' in initial['controls']:
     fields=tuple(k for k in ('LidSweep','CanthusEase','FringeFlow','SocketBlend') if 'Head.'+k in initial['controls'])
