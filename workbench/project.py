@@ -86,23 +86,45 @@ def screen(orbit,base,focus=(),jaw_maps=False):
     return dict(base=base,seconds=report['seconds'],baseline=report['baseline'],
                 **next(iter(report['results'].values())))
 
-def comparison(tag,study):
-    """Bundle registered plates, so reading pixels also works from a local HTML file."""
+def comparison(tag,study,*,reference_study=None,full_frame=False):
+    """Bundle registered plates. Whole-frame pairs require identical pixel dimensions."""
+    if full_frame and reference_study is None:
+        raise ValueError('A full-frame comparison requires a second study')
     folder=ROOT/'references/02_头部'
     views={}
     def png(path):
-        return 'data:image/png;base64,'+base64.b64encode(path.read_bytes()).decode('ascii')
+        raw=path.read_bytes()
+        if reference_study is not None:
+            w=int.from_bytes(raw[16:20],'big')
+            h=int.from_bytes(raw[20:24],'big')
+            if not raw.startswith(b'\x89PNG\r\n\x1a\n') or min(w,h)<1 or (not full_frame and abs(h-w*FRAMES['face'][4])>1):
+                raise ValueError(f'Expected a registered PNG, received {path}')
+        return 'data:image/png;base64,'+base64.b64encode(raw).decode('ascii')
+    def plate(folder,portrait,key):
+        path=folder/(portrait+'.png')
+        return path if not full_frame and path.is_file() else folder/(key+'.png')
     for key,cx,cy,ref,portrait in [
             ('side',125,423,folder/'03_头部左侧.png','portrait_90'),
             ('oblique',286.5-178.5*math.sin(math.pi/8),425,folder/'05_头部前斜.png','portrait_22'),
             ('front',317.5,425,folder/'02_头部正面.png','portrait'),
             ('turn',0,0,ROOT/'review/v40_reference_60_ai.png','portrait_60')]:
-        image=study/(portrait+'.png')
-        if not image.is_file():image=study/(key+'.png')
+        image=plate(study,portrait,key)
+        if reference_study is not None:
+            ref=plate(reference_study,portrait,key)
+            cx=cy=None
         if ref.is_file() and image.is_file():
+            if full_frame:
+                with ref.open('rb') as a,image.open('rb') as b:
+                    if a.read(24)[16:24]!=b.read(24)[16:24]:
+                        raise ValueError(f'Mismatched image dimensions for {key}')
             views[key]=[cx,cy,png(ref),png(image)]
-    if 'side' not in views:return ''
+    if reference_study is None and 'side' not in views:return ''
     template=(ROOT/'workbench/comparison.html').read_text(encoding='utf8')
+    if reference_study is not None:
+        if not views:raise ValueError('The two studies have no matching views')
+        data=dict(tag=tag,peer=reference_study.name,views=views,scan=None,screen=None)
+        if full_frame:data['full_frame']=True
+        return template.replace('COMPARE_DATA',json.dumps(data).replace('<',r'\u003c'))
     sections=study/'sections.json'
     scan=json.loads(sections.read_text(encoding='utf8'))['jaw'].get('scan') if sections.is_file() else None
     extra=None

@@ -56,7 +56,7 @@
 <div class="frames" id="cFrames"></div></details>
 </div>
 <div class="cRow"><div class="cStep" id="cViews"></div><div class="cStep cPush" id="cParts">
-<button value="face">整脸</button><button value="eye">眉眼</button><button value="nose">鼻部</button><button value="lip">鼻唇</button><button value="seam">唇线</button><button value="jaw">下颌</button></div></div>
+<button value="face">整脸</button><button value="fringe">刘海与眉眼</button><button value="eye">眉眼</button><button value="single">单眼</button><button value="nose">鼻部</button><button value="ala">鼻翼</button><button value="lip">鼻唇</button><button value="seam">唇线</button><button value="jaw">下颌</button></div></div>
 <div id="cPlate"><div class="cGrid">
 <figure><figcaption><div id="cTitle"></div><span id="cPct"></span></figcaption><canvas id="cBlend" aria-label="同机位叠图"></canvas>
 <div class="cRow"><button id="cPlay">往返播放</button><span>模型</span><input id="cRange" aria-label="参考占比" type="range" value="50" min="0" max="100"><span>参考</span></div></figure>
@@ -76,6 +76,21 @@ const names={side:'正侧 90°',oblique:'前斜 22.5°',front:'正面 0°',turn:
 const positions={side:[172,142,139],front:[170,170,170],oblique:[166,169,159],turn:[168,175,145]}
 const palette=[[16,27,46],[32,74,115],[22,157,157],[225,202,101],[253,117,62],[255,243,201]]
 let view='side',part='face',mode='ref',tick=0,token=0,model,guide,alpha
+if(data.peer){
+ names.turn='转面 60°'
+ view=data.views.front?'front':Object.keys(data.views)[0]
+}
+if(data.full_frame){
+ const whole=by('Parts').firstElementChild
+ whole.textContent='全幅'
+ by('Parts').replaceChildren(whole)
+ by('Play').hidden=true
+ by('Range').previousElementSibling.textContent=data.tag
+ by('Range').nextElementSibling.textContent=data.peer
+ by('Range').setAttribute('aria-label',data.peer+' 占比')
+ panel.querySelector('h2').textContent='同机位叠图与差异热力图'
+}
+function referenceName(){return data.peer?'对照模型 '+data.peer:view==='turn'?'生成辅助参考':'原始参考'}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function context(c){return c.getContext('2d',{willReadFrequently:true})}
 function paint(id,src){
@@ -85,7 +100,7 @@ function paint(id,src){
 }
 function mix(n){
  if(!model)return
- by('Range').value=n;by('Pct').textContent='参考 '+n+'%'
+ by('Range').value=n;by('Pct').textContent=(data.full_frame?data.peer:'参考')+' '+n+'%'
  paint('Blend',model)
  const ctx=context(by('Blend'));ctx.globalAlpha=n/100;ctx.drawImage(guide,0,0);ctx.globalAlpha=1
  rings(ctx)
@@ -147,7 +162,7 @@ by('Save').onclick=()=>{
  g.fillStyle='#101821';g.fillRect(0,0,out.width,out.height)
  for(const [i,src] of [model,guide].entries()){
   g.save();g.translate(i*(w+12),0);g.fillStyle='#f5f8fa';g.font='21px sans-serif'
-  g.fillText((i?(view==='turn'?'生成辅助参考':'原始参考'):data.tag+' 模型')+'   /   '+by('Title').textContent,14,36)
+  g.fillText((i?referenceName():data.tag+' 模型')+'   /   '+by('Title').textContent,14,36)
   g.translate(0,58);g.drawImage(src,0,0);rings(g);g.restore()
  }
  const link=document.createElement('a');link.download='MoonForge-'+data.tag+'-'+view+'-'+part+'.png'
@@ -171,7 +186,7 @@ by('Range').oninput=e=>{stop();mix(+e.target.value)}
 function mark(which,val){for(const b of by(which).children)b.setAttribute('aria-pressed',b.value===val)}
 function inspect(){
  mark('Mode',mode)
- by('Cap').textContent=mode==='alpha'?'背景透出区 · 青色':mode==='model'?data.tag:view==='turn'?'生成辅助参考':'原始参考'
+ by('Cap').textContent=mode==='alpha'?'背景透出区 · 青色':mode==='model'?data.tag:referenceName()
  paint('Inspect',mode==='alpha'?alpha:mode==='model'?model:guide)
  rings(context(by('Inspect')))
 }
@@ -408,19 +423,32 @@ async function select(){
  catch(e){if(seq===token)by('Note').textContent='图像未能解码，请检查参考和渲染。';return}
  if(seq!==token)return
  const [a,b,c]=positions[view]
- const [left,top,width,height]={face:[a-123,19.5,246,244],eye:[b-103,50,206,81],nose:[c-55,78,110,104],lip:[c-66,111,132,130],seam:[c-45,165,90,54],jaw:[a-115,152,230,112]}[part]
+ const eyeX={front:224,oblique:218,side:164,turn:192}[view]
+ const alaX={front:170,oblique:154,side:127,turn:134}[view]
+ const [left,top,width,height]=data.full_frame?[0,0,340,340*render.height/render.width]:
+  {face:[a-123,19.5,246,244],fringe:[b-140,0,280,154],eye:[b-103,50,206,81],single:[eyeX-46,74,92,55],nose:[c-55,78,110,104],ala:[alaX-36,125,72,54],lip:[c-66,111,132,130],seam:[c-45,165,90,54],jaw:[a-115,152,230,112]}[part]
  const w=640,h=Math.round(height*w/width),s=w/width
  model=surface(w,h);guide=surface(w,h)
  const ctx=context(model),g=context(guide)
  ctx.drawImage(render,-left*s,-top*s,340*s,340*s*render.height/render.width)
  const mask=ctx.getImageData(0,0,w,h)
- ctx.globalCompositeOperation='destination-over';ctx.fillStyle='#393b43';ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation='source-over'
- g.fillStyle='#393b43';g.fillRect(0,0,w,h)
- const aux=view==='turn',rw=aux?839.84*340/608:ref.width
- g.drawImage(ref,((aux?24.3*340/608:170-cx)-left)*s,((aux?-111.9*340/608:237*340/608-cy)-top)*s,rw*s,rw*s*ref.height/ref.width)
- difference(model,guide,mask);profile(ref,render);redraw()
+ // Use the same compositing order on both plates, including antialiased alpha edges.
+ function backdrop(layer){
+  layer.globalCompositeOperation='destination-over';layer.fillStyle='#393b43';layer.fillRect(0,0,w,h);layer.globalCompositeOperation='source-over'
+ }
+ backdrop(ctx)
+ if(data.peer){
+  g.drawImage(ref,-left*s,-top*s,340*s,340*s*ref.height/ref.width)
+  backdrop(g)
+ }else{
+  g.fillStyle='#393b43';g.fillRect(0,0,w,h)
+  const aux=view==='turn',rw=aux?839.84*340/608:ref.width
+  g.drawImage(ref,((aux?24.3*340/608:170-cx)-left)*s,((aux?-111.9*340/608:237*340/608-cy)-top)*s,rw*s,rw*s*ref.height/ref.width)
+  profile(ref,render)
+ }
+ difference(model,guide,mask);redraw()
  by('Title').textContent=names[view]+' · '+by('Parts').querySelector('[aria-pressed=true]').textContent
- by('Note').textContent=view==='side'?'这里按渲染边界逐行计算，峰值标出参考行。正值向前，负值向后。上方网格截面的取样和像素边界有小幅差别。':'往返播放时先盯住一个轮廓点，再看邻近结构的相对变化。'
+ by('Note').textContent=data.peer?'0% 为 '+data.tag+'，100% 为 '+data.peer+'。使用同机位渲染，亮区还需结合灰模和换光复查。':view==='side'?'这里按渲染边界逐行计算，峰值标出参考行。正值向前，负值向后。上方网格截面的取样和像素边界有小幅差别。':'往返播放时先盯住一个轮廓点，再看邻近结构的相对变化。'
  by('Play').disabled=by('Range').disabled=false;panel.setAttribute('aria-busy','false')
 }
 by('Version').textContent=data.tag+' · 同机位静态渲染'

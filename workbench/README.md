@@ -1,6 +1,10 @@
 # 工作台手册
 
+改一处总会带动别处时，按[少量试调与复测](quick.md#少量试调与复测)从同一基线估计改动，先查受保护的部位和转折，再决定是否渲染。
+
 [按症状诊断](diagnosis.md) · [按部位查知识库](knowledge.md) · [直接查筛查命令](quick.md) · [边用边改进工作台](../skills/moonforge/SKILL.md#边用边改进工作台)
+
+中性眼型先看[眼皮弧度、根部与明暗](knowledge.md#眼睛看起来像一笔画完)。若目标是一份旧模型，使用[同机位模型对照](quick.md#同机位模型对照)直接放大单眼。
 
 [返回快速开始](../README.md) · [命令入口](trial.py) · [控制工程解析](project.py) · [取点与曲率](desk/inspect_head.py) · [旋转检查](desk/orbit.py)
 

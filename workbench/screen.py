@@ -8,7 +8,6 @@ import time
 import zlib
 
 import numpy as np
-from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import project
@@ -266,6 +265,30 @@ def jaw_field(p,t):
     return project.base64.b64encode(values.astype('u1').tobytes()).decode('ascii')
 
 
+def lip_section(upper,lower,units_per_mm):
+    """Measure corresponding radial samples running from the outer roll to the slit.
+
+    Input columns are lateral position, depth away from camera, and height down.
+    The chosen anchors describe a mesh band, not the boundary of applied colour.
+    """
+    if not np.isfinite(units_per_mm) or units_per_mm<=0:
+        raise ValueError('Expected positive units per mm')
+    def read_band(strip,sign):
+        v=np.asarray(strip,dtype=float)/units_per_mm
+        if v.ndim!=2 or v.shape[1]!=3 or len(v)<3 or not np.isfinite(v).all():
+            raise ValueError('Expected at least three finite 3D lip samples')
+        d,h=v[:,1:].T
+        rise=sign*(h[-1]-h[0])
+        if rise<=1e-6:raise ValueError('Check lip order and height axis')
+        # A straight sloping section has zero bulge at any overall depth.
+        chord=d[0]+(d[-1]-d[0])*(h-h[0])/(h[-1]-h[0])
+        return dict(height_mm=float(rise),relief_mm=float(np.max(chord-d)),
+                    front_mm=float(d.min())),h[-1]
+    a,top=read_band(upper,1)
+    b,bottom=read_band(lower,-1)
+    return dict(upper=a,lower=b,gap_mm=float(bottom-top))
+
+
 def front_checks(p,t,cache=None):
     # Same half-row sampling and reference widths as the full Blender study.
     g=project_depth(p-[0,0,.5],t,cache,'front')
@@ -339,6 +362,7 @@ def compare(mesh,base,focus,ref,previous,protect=None,cache=None):
 
 
 def main():
+    from PIL import Image
     a=argparse.ArgumentParser(description=__doc__)
     a.add_argument('versions',nargs='*')
     a.add_argument('--base')

@@ -5,7 +5,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'workbench'))
-import rapid,surface_scan,project
+import rapid,surface_scan,project,control_fit
 from desk import lid_curve
 
 
@@ -14,6 +14,32 @@ def read(path):
 
 
 def synthetic():
+    # Two controls look safe separately. Their interaction moves a protected neighbour.
+    state={}
+    def pair(values):
+        state.update(values)
+        x,y=values['x'],values['y']
+        return dict(width=x+y,height=x-y,tip=x*y)
+    home=dict(x=0.,y=0.)
+    report=control_fit.refine(pair,home,dict(x=1.,y=1.),dict(width=(1.,.02),height=(0.,.02)),dict(tip=.1))
+    assert report['forecast']['within'] and report['status']=='stop_measured'
+    assert report['check']['blocked']==['tip'] and state==home
+    report=control_fit.refine(pair,home,dict(x=1.),dict(width=(2.,.1)),{})
+    assert report['status']=='stop_prediction' and report['values']==dict(x=1.,y=0.) and state==home
+    def fail(values):
+        row=pair(values)
+        if values['x']:row['width']=float('nan')
+        return row
+    try:control_fit.refine(fail,home,dict(x=1.),dict(width=(.8,.1)),{})
+    except ValueError:assert state==home
+    else:raise AssertionError('Accepted invalid probe')
+    # Uneven rows, reversed edges, and a kink only on the right.
+    points=[[-1,0],[-1,3],[2,0],[3,1],[2,3]]
+    edge=[[1,0],[2,3],[4,3]]
+    bounds,bend=control_fit.contour(points,edge,[0.,.5,1.,1.75,2.5],1)
+    assert np.allclose(bounds[1],[2,2.5,3,2.625,2.25]) and np.allclose(bend[0],0)
+    assert bend[1].argmin()==1 and bend[1,1]<-70
+    print('PASS bounded response, unmodelled coupling, error recovery, silhouette turn')
     # Tilted sections with uneven spacing must not report a dent on a plane.
     class Empty:
         def ray_cast(self,*_):return (None,)

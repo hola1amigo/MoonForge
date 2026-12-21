@@ -53,5 +53,32 @@ def sample(rows,path):
                 initial=hashlib.sha256(original).hexdigest(),restored=True)
 
 
+def fit_head(measure,trials,goals,protect):
+    """Probe registered Head controls in a Blender copy. measure() reads the evaluated mesh."""
+    from control_fit import refine
+    initial=state()
+    controls=initial['controls']
+    if initial['invalid_drivers'] or bpy.context.scene.frame_subframe:
+        raise ValueError('Check drivers and use an integer frame')
+    for k,v in trials.items():
+        if (not k.startswith('Head.') or k not in controls or type(v) not in (int,float)
+                or not controls[k]['min']<=v<=controls[k]['max']):
+            raise ValueError('Invalid head control or value: '+k)
+    start={k:controls[k]['value'] for k in trials}
+    original,signature=head()
+    def read(values):
+        if state(values)['invalid_drivers']:raise ValueError('Invalid candidate driver')
+        return measure()
+    try:
+        report=refine(read,start,trials,goals,protect)
+    finally:
+        end=state(start)
+        final,topology=head()
+        if end['invalid_drivers'] or controls!=end['controls'] or topology!=signature or not np.array_equal(original,final):
+            raise RuntimeError('Fit did not restore the source')
+    report.update(restored=True,topology=signature)
+    return report
+
+
 if 'args' in globals():
     __result__=sample(args['rows'],args['file'])

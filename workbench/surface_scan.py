@@ -147,6 +147,16 @@ def objective(report,goal):
     raise ValueError('Choose jaw_arc, jaw_floor, cheeks or profile.<landmark>')
 
 
+def stop_reasons(report,delta):
+    """Use identical protection and surface rules for a grid, a fit and an archived trial."""
+    reasons=list(report['regressions'])
+    if report['motion']['outside']:reasons.append('outside')
+    reasons.extend('protect.'+k for k,v in report['motion']['protected'].items() if v['count'])
+    for name in ('hollow','bulge','turn'):
+        if 'cluster' in delta[name]:reasons.append('local.'+name)
+    return reasons
+
+
 def screen_batch(folder):
     job=json.loads((folder/'job.json').read_text(encoding='utf8'))
     tag,focus,goal=job['base'],job['focus'],job['goal']
@@ -171,12 +181,8 @@ def screen_batch(folder):
         report=screen.compare((p,t,base[2] if same else key),base,[focus],ref,before,job.get('protect'),cache)
         if goal=='jaw_arc':report['arc_mm']=before['arc_mm'] if same else jaw_arc(p,t,cache)
         delta=local(prior if same else fields(p,t,focus,cache),prior,folder/f'{i:02d}')
-        reasons=list(report['regressions'])
-        if report['motion']['outside']:reasons.append('outside')
+        reasons=stop_reasons(report,delta)
         guard=report['motion']['protected']
-        reasons.extend('protect.'+k for k,v in guard.items() if v['count'])
-        for name in ('hollow','bulge','turn'):
-            if 'cluster' in delta[name]:reasons.append('local.'+name)
         score=objective(report,goal)
         if score>initial+1e-6:reasons.append('goal')
         results.append(dict(id=i,values=values,score=score,skip=reasons,local=delta,protected=guard,
