@@ -8,6 +8,9 @@
 #compare figure{margin:0;min-width:0;max-width:none}
 #compare figcaption{min-height:37px;padding:0 0 8px;justify-content:space-between;color:#e1eaf3;font-weight:600}
 #compare canvas{width:100%;height:auto;display:block;border-radius:8px;background:#393b43;cursor:default}
+#compare .cCrop{overflow:hidden;border-radius:8px}
+#compare .cCrop canvas{transform-origin:0 0;cursor:zoom-in;border-radius:0}
+#compare.drawing .cCrop canvas{cursor:crosshair}
 #compare button{cursor:pointer;font:inherit;padding:4px 12px;background:#202d3a;border:1px solid #415163;border-radius:7px;color:#d9e3ef}
 #compare button[aria-pressed=true],#compare #cPlay{color:#13252a;background:#9fe2d5;border-color:#9fe2d5}
 #compare button:hover{border-color:#adebd7}#compare button:disabled{opacity:.45;cursor:wait}
@@ -84,13 +87,36 @@ if(data.full_frame){
  const whole=by('Parts').firstElementChild
  whole.textContent='全幅'
  by('Parts').replaceChildren(whole)
- by('Play').hidden=true
+ by('Play').hidden=!data.play
  by('Range').previousElementSibling.textContent=data.tag
  by('Range').nextElementSibling.textContent=data.peer
  by('Range').setAttribute('aria-label',data.peer+' 占比')
- panel.querySelector('h2').textContent='同机位叠图与差异热力图'
+ panel.querySelector('h2').textContent=data.unregistered?'参考叠图与画面差异':'同机位叠图与差异热力图'
+ if(data.unregistered)by('Blend').setAttribute('aria-label','参考与试图交替查看，机位未配准')
 }
-function referenceName(){return data.peer?'对照模型 '+data.peer:view==='turn'?'生成辅助参考':'原始参考'}
+let resetPlateZoom
+if(data.full_frame&&data.zoom){
+ by('Plate').insertAdjacentHTML('beforebegin','<div class="cRow"><div class="cStep" id="cZoom" role="group" aria-label="同步放大"><button value="1">全幅</button><button value="2">2×</button><button value="3">3×</button></div><span>点图定位，三幅同步放大。</span></div>')
+ const canvases=['Blend','Heat','Inspect'].map(by)
+ let magnify=1,mx=.5,my=.5
+ function zoom(){
+  const offset=u=>100*Math.max(1-magnify,Math.min(0,.5-magnify*u))
+  for(const c of canvases)c.style.transform='translate('+offset(mx)+'%,'+offset(my)+'%) scale('+magnify+')'
+  for(const b of by('Zoom').children)b.setAttribute('aria-pressed',+b.value===magnify)
+ }
+ for(const c of canvases){
+  const box=document.createElement('div')
+  box.className='cCrop';c.replaceWith(box);box.append(c)
+  c.onclick=e=>{
+   if(panel.classList.contains('drawing'))return
+   const r=c.getBoundingClientRect();mx=(e.clientX-r.left)/r.width;my=(e.clientY-r.top)/r.height
+   if(magnify===1)magnify=2;zoom()
+  }
+ }
+ for(const b of by('Zoom').children)b.onclick=()=>{magnify=+b.value;if(magnify===1)mx=my=.5;zoom()}
+ resetPlateZoom=()=>{magnify=1;mx=my=.5;zoom()}
+}
+function referenceName(){return data.unregistered?data.peer:data.peer?'对照模型 '+data.peer:view==='turn'?'生成辅助参考':'原始参考'}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 function context(c){return c.getContext('2d',{willReadFrequently:true})}
 function paint(id,src){
@@ -413,6 +439,7 @@ function profile(ref,render){
 }
 async function select(){
  stop();const seq=++token
+ if(resetPlateZoom)resetPlateZoom()
  stroke=null;by('Undo').disabled=by('Save').disabled=true
  panel.setAttribute('aria-busy','true');by('Play').disabled=by('Range').disabled=true
  mark('Views',view);mark('Parts',part)
@@ -422,7 +449,7 @@ async function select(){
  try{await Promise.all([ref.decode(),render.decode()])}
  catch(e){if(seq===token)by('Note').textContent='图像未能解码，请检查参考和渲染。';return}
  if(seq!==token)return
- const [a,b,c]=positions[view]
+ const [a,b,c]=data.full_frame?[]:positions[view]
  const eyeX={front:224,oblique:218,side:164,turn:192}[view]
  const alaX={front:170,oblique:154,side:127,turn:134}[view]
  const [left,top,width,height]=data.full_frame?[0,0,340,340*render.height/render.width]:
@@ -447,13 +474,14 @@ async function select(){
   profile(ref,render)
  }
  difference(model,guide,mask);redraw()
- by('Title').textContent=names[view]+' · '+by('Parts').querySelector('[aria-pressed=true]').textContent
+ by('Title').textContent=(data.labels?.[view]||names[view]||view)+' · '+by('Parts').querySelector('[aria-pressed=true]').textContent
  by('Note').textContent=data.peer?'0% 为 '+data.tag+'，100% 为 '+data.peer+'。使用同机位渲染，亮区还需结合灰模和换光复查。':view==='side'?'这里按渲染边界逐行计算，峰值标出参考行。正值向前，负值向后。上方网格截面的取样和像素边界有小幅差别。':'往返播放时先盯住一个轮廓点，再看邻近结构的相对变化。'
+ if(data.hint)by('Note').textContent=data.hint
  by('Play').disabled=by('Range').disabled=false;panel.setAttribute('aria-busy','false')
 }
-by('Version').textContent=data.tag+' · 同机位静态渲染'
+by('Version').textContent=data.tag+(data.unregistered?' · 机位未配准':' · 同机位静态渲染')
 for(const k of Object.keys(data.views)){
- const b=document.createElement('button');b.value=k;b.textContent=names[k];by('Views').append(b)
+ const b=document.createElement('button');b.value=k;b.textContent=data.labels?.[k]||names[k]||k;by('Views').append(b)
  b.onclick=()=>{view=k;select()}
 }
 for(const b of by('Parts').children)b.onclick=()=>{part=b.value;select()}

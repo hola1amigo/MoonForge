@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' file:;style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>造型保护与盲评 · MoonForge</title>
+<style>
+:root{color-scheme:dark;--bg:#10161e;--card:#18212b;--line:#303e4d;--fg:#eef1f4;--sub:#abb9c8;--green:#8ddcc8;--red:#ffa597;--amber:#f2cd91}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.65 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header,footer{width:min(1580px,93%);margin:auto}
+header,.row,footer,.title,nav,.switch,.tagline{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+header,footer,.title,.between{justify-content:space-between}
+header{padding:21px 0;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:11px;font-size:12px;font-weight:650;letter-spacing:.22em;color:var(--fg)}
+.brand svg{width:28px;height:28px;color:var(--amber)}
+.tagline{font-size:14px;gap:24px}a{color:#bdd9ee;text-decoration:none}a:hover{text-decoration:underline}
+.title{margin:30px 0 21px}.title>div:first-child{flex:1 1 420px}h1,h2,h3,p{margin:0}
+h1{font:400 clamp(34px,3.1vw,49px)/1.35 SimSun,serif;letter-spacing:.03em}
+h1 span{color:var(--sub);font:400 16px "Microsoft YaHei",sans-serif;margin-left:18px;letter-spacing:0}
+h2{font-size:20px;font-weight:530}h3{font-size:16px;font-weight:550}p,.muted{color:var(--sub)}
+small,.caption{font-size:13px;line-height:1.6;color:var(--sub)}
+.caption{margin-top:6px}.title .caption{font-size:14px}
+button,select{font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;text-align:center}
+button{border-radius:7px;padding:7px 13px;font-size:14px}button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(--amber);outline-offset:3px}
+.switch{padding:4px;border:1px solid var(--line);gap:2px;border-radius:11px;background:#121b24}
+.switch button{color:var(--sub)}.switch button[aria-pressed=true]{color:#f2f8fc;background:#324254}
+button:hover{color:white;background:#253445}
+nav{gap:24px;border-bottom:1px solid var(--line);margin-bottom:21px}
+nav button{color:var(--sub);font-size:16px;position:relative;border-radius:0;padding:11px 1px 13px}
+nav button[aria-pressed=true]{color:var(--green)}
+nav button[aria-pressed=true]:after{content:"";position:absolute;left:0;right:0;bottom:-1px;background:var(--green);height:2px}
+#cases{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:20px}
+#cases button{background:#161f29;border:1px solid var(--line);text-align:left;border-radius:11px;min-width:185px;flex:1;padding:13px 16px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#cases button:enabled:hover{background:#202e3a}#cases button[aria-pressed=true]{background:#1b2c36;border-color:#88cbbf}
+#cases button:disabled{cursor:default}#cases strong{font-size:16px;font-weight:550}
+.pill{font-size:13px;font-weight:500;display:inline-flex;gap:7px;align-items:center;white-space:nowrap}
+.pill:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.baseline{color:#b0cbea}.blocked,.negative{color:var(--red)}.eligible,.positive{color:var(--green)}.inspect{color:var(--amber)}
+.grid{display:grid;grid-template-columns:minmax(0,2.3fr) minmax(320px,1fr);gap:17px;align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:13px;padding:21px;min-width:0}
+.card+.card{margin-top:15px}.card>.row:first-child{margin-bottom:15px}
+#stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+figure{margin:0;min-width:0}figcaption{padding:0 1px 8px;font-size:14px;color:#c9d5df}figure img{width:100%;display:block;border-radius:8px;background:#384451;cursor:zoom-in}
+#stage.single{display:block}.single figure{max-width:650px;margin:auto}
+.split{position:relative;isolation:isolate;max-width:650px;margin:auto;--pos:50%}
+.split img{display:block;width:100%;border-radius:8px}.split img+img{position:absolute;inset:0;clip-path:inset(0 calc(100% - var(--pos)) 0 0)}
+.split input{position:absolute;inset:0;margin:0;width:100%;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}
+.split:after{content:"";position:absolute;top:0;bottom:0;left:var(--pos);border-left:2px solid #ffe1ac;pointer-events:none}
+.split:focus-within{outline:2px solid var(--amber)}
+#take{margin-top:14px;font-size:13px}
+dl{margin:12px 0 0}dl>div{display:flex;justify-content:space-between;align-items:baseline;gap:8px;padding:11px 0;border-top:1px solid var(--line)}
+dt{color:#c7d4df}dd{margin:0;font-variant-numeric:tabular-nums}
+.stat{font:normal clamp(27px,2.2vw,38px)/1.4 Georgia,serif}
+.rule{margin-top:14px;border-top:1px solid var(--line);padding-top:13px}
+.goto{color:var(--green);padding:7px 0;margin-top:9px;text-align:left}
+.scroller{overflow-x:auto;margin-top:12px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+td,th{padding:12px 14px;border-bottom:1px solid var(--line)}th{font-weight:400;color:var(--sub);font-size:13px}
+td:first-child,th:first-child{text-align:left;padding-left:1px}td:last-child,th:last-child{padding-right:2px}tr:last-child td{border-bottom:none}
+table .muted{font-size:13px;margin-left:6px}td.active{background:#1d3039}
+.twos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px}
+.twos>.card{margin:0}.twos p{margin:9px 0 0;overflow-wrap:anywhere}
+.quote{color:#e0e8ee!important}.brief{margin:10px 0 4px}.links{display:flex;gap:10px 22px;flex-wrap:wrap}
+footer{padding:21px 0 35px;margin-top:25px;border-top:1px solid var(--line);font-size:13px;color:var(--sub)}
+dialog{background:#1b2330;border:1px solid #4d6274;border-radius:9px;padding:8px;max-width:95vw}
+dialog::backdrop{background:#060c14e3}dialog img{width:min(88vw,920px);max-height:85vh;object-fit:contain;display:block;cursor:zoom-out}
+@media(max-width:1080px){.grid{grid-template-columns:1fr}.card{padding:16px}#cases button{min-width:40%}}
+@media(max-width:740px){main,header,footer{width:93%}.twos{grid-template-columns:1fr}header{padding:14px 0}.title{margin:22px 0 17px}.tagline{gap:11px;font-size:12px}.brand{letter-spacing:.15em}.title span{display:block;margin:4px 0 0}#cases{gap:7px}#cases button{align-items:flex-start;flex-direction:column;gap:1px;padding:10px 12px}#cases strong{font-size:15px}nav{justify-content:space-between;gap:3px}nav button{font-size:14px;padding:9px 1px}.switch button{padding:6px 8px;font-size:13px}.card{padding:13px}#stage{gap:6px}figcaption{font-size:12px}.grid{gap:12px}td,th{padding:10px 12px}h2{font-size:18px}.stat{font-size:29px}.title .caption{font-size:13px}}
+@media(max-width:370px){nav button{font-size:13px}.switch button{padding:6px}.tagline a:last-child{display:none}.title span{font-size:14px}#cases button{padding:8px}}
+@media(max-width:740px){.scroller td:first-child,.scroller th:first-child{position:sticky;left:0;background:#18212b;padding-right:10px;box-shadow:2px 0 5px #141b23}.scroller td.active:first-child{background:#1d3039}.stat{font-size:22px}}
+</style>
+<header><a href="index.html" class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M23 4A13 13 0 1 0 28 22 12 12 0 0 1 23 4Z"/><path d="M23 9v8m-4-4h8"/></svg>MOONFORGE</a>
+<div class="tagline"><a href="index.html">返回工作台</a><a href="quick.md#造型保护与独立盲评">操作手册 ↗</a></div></header>
+<main>
+<div class="title"><div><h1 id="name"></h1><p class="caption" id="intro"></p></div><div class="pill baseline" id="pin"></div></div>
+<div id="cases" role="group" aria-label="比较对象"></div>
+<nav aria-label="评审内容"></nav>
+<div id="content"></div>
+</main>
+<footer><div id="footnote"></div><span>仅在本地查看 · 评审不会改动原工程</span></footer>
+<dialog aria-label="放大观察"><img alt="放大观察"></dialog>
+<script>
+const {profile:p,report:r,reviews,links,desk}=/*DATA*/null
+for(const a of document.querySelectorAll('header a'))a.setAttribute('href',desk+a.getAttribute('href'))
+const $=s=>document.querySelector(s),base=r.baseline,models=r.models,names=Object.keys(models)
+const views=Object.keys(p.views),label=k=>p.labels?.[k]||k
+const states={baseline:'保留基准',blocked:'保护区超限',eligible:'可继续看稿',inspect:'需复看'}
+let chosen=names.find(k=>models[k].state==='blocked')||names.find(k=>k!==base)||base
+const early=reviews.length===0
+let camera=views[0],split=false,tab=early?1:0,metric=0
+function node(tag,text='',css='',target=null){
+ const el=document.createElement(tag);if(css)el.className=css
+ if(text!==null)el.textContent=text
+ if(target)target.append(el);return el
+}
+function btn(root,txt,active,action){
+ const b=node('button',txt,'',root);b.setAttribute('aria-pressed',String(active))
+ b.onclick=action;return b
+}
+function card(root){return node('div','','card',root)}
+const line=root=>node('div','','row between',root)
+const badge=(root,state)=>node('span',states[state],'pill '+state,root)
+const small=(root,t)=>node('p',t,'caption',root)
+const jump=(root,t,i)=>{const a=node('button',t+'　↗','goto',root);a.onclick=()=>{tab=i;draw()}}
+const mm=x=>x===0?'0':x<.001?x.toPrecision(3):x.toFixed(3)
+const delta=(x,mode)=>x===0?'持平':(x>0?'+':'')+(mode==='fraction'?(x*100).toFixed(1)+'%':x.toFixed(3)+' mm')
+function table(root,headers,rows){
+ const t=node('table','','',node('div','','scroller',root))
+ const head=node('tr','','',node('thead','','',t))
+ headers.forEach(x=>node('th',x,'',head))
+ const body=node('tbody','','',t)
+ for(const row of rows){
+  const tr=node('tr','','',body)
+  for(const val of row){
+   const [text,color,note]=Array.isArray(val)?val:[val]
+   const cell=node('td',text,color,tr)
+   if(note)node('span',note,'muted',cell)
+  }
+ }
+}
+function thumb(stage,k){
+ const f=node('figure','','',stage)
+ node('figcaption',label(k),'',f)
+ const im=node('img','','',f);im.src=models[k].images[camera];im.alt=label(k)+' · '+p.views[camera]
+ im.tabIndex=0;im.setAttribute('role','button')
+ im.onclick=()=>{$('dialog img').src=im.src;$('dialog').showModal()}
+ im.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();im.click()}}
+}
+$('dialog').onclick=()=>$('dialog').close()
+function visual(root,m){
+ const grid=node('div','','grid',root),left=card(grid),bar=line(left)
+ const angles=node('div','','switch',bar)
+ for(const k of views)btn(angles,p.views[k],camera===k,()=>{camera=k;draw()})
+ if(chosen!==base){
+  const mode=node('div','','switch',bar)
+  for(const [i,s] of ['并排','拖动'].entries())btn(mode,s,Boolean(i)===split,()=>{split=Boolean(i);draw()})
+ }
+ const stage=node('div','','',left);stage.id='stage'
+ if(chosen===base){stage.className='single';thumb(stage,base)}
+ else if(!split){thumb(stage,base);thumb(stage,chosen)}
+ else{
+  stage.className='single'
+  const fig=node('figure','','',stage)
+  node('figcaption','左侧 '+label(base)+'　 /　 右侧 '+label(chosen),'',fig)
+  const frame=node('div','','split',fig)
+  for(const k of [chosen,base]){const im=node('img','','',frame);im.src=models[k].images[camera];im.alt=label(k)}
+  const slider=node('input','','',frame);slider.type='range';slider.value='50'
+  slider.setAttribute('aria-label','原版占比');slider.oninput=()=>frame.style.setProperty('--pos',slider.value+'%')
+ }
+ small(left,'预检姿态 '+p.static_pose+'　·　同一机位与光照　·　'+(split&&chosen!==base?'拖动分隔线或按方向键':'点图放大')+(Number.isFinite(m.seconds)?'　·　该稿预览 '+m.seconds.toFixed(1)+' 秒':'')).id='take'
+ const side=card(grid),title=line(side)
+ node('h2','保护区检查','',title);badge(title,m.state)
+ small(side,p.frames.length+' 组姿势中，各区最大的顶点位移')
+ const dl=node('dl','','',side)
+ for(const [key,v] of Object.entries(m.regions)){
+  const row=node('div','','',dl)
+  node('dt',p.regions[key].label,'',row)
+  node('dd',mm(v.peak_mm)+' mm',v.failed?'negative':'positive',row)
+ }
+ if(m.warnings.length){
+  const alerts=p.measures.map(g=>[g.label,g.keys.filter(k=>m.warnings.includes(k)).length]).filter(x=>x[1])
+  node('div',alerts.map(([t,n])=>t+' × '+n).join('　'),'caption inspect',side)
+ }
+ jump(side,'查看位移与比例',1)
+ const box=node('div','','rule',side)
+ node('h3','独立盲评','',box)
+ const scores=node('div','','row',box)
+ reviews.forEach((v,i)=>{
+  const pair=node('span','','',scores)
+  node('small','评审 '+(i+1)+'　','',pair)
+  node('span',v.observations?v.results[chosen].label+' 稿 · 逐视图记录':v.results[chosen].score+' / 5','stat',pair)
+ })
+ small(box,reviews.some(v=>v.observations)?'按机位查看观察、保留项与复测建议。':'每份意见满分 5 分，允许并列。视觉评分不能解除保护。')
+ jump(box,'阅读匿名意见',3)
+}
+function measures(root,m){
+ const box=card(root),title=line(box)
+ node('h2',label(chosen)+'　·　逐区位移','',title);badge(title,m.state)
+ table(box,['保护区','点数','峰值 / mm','受影响姿势','峰值所在姿势','该姿势移动点数','峰值顶点'],Object.entries(m.regions).map(([k,v])=>[
+  p.regions[k].label,v.count,[mm(v.peak_mm),v.failed?'negative':'positive'],v.failed+' / '+p.frames.length,
+  v.peak_mm?v.pose:'—',v.moved,v.peak_mm?v.vertex:'—'
+ ]))
+ small(box,'按基准顶点逐项追踪。各区有重叠，点数不相加。 '+p.guardNote)
+ const stats=card(root),bar=line(stats)
+ node('h2','同姿特征','',bar)
+ const tabs=node('div','','switch',bar)
+ p.measures.forEach((g,i)=>btn(tabs,g.label,metric===i,()=>{metric=i;draw()}))
+ const group=p.measures[metric]
+ table(stats,['稿件',...p.parts],names.map(k=>[
+  [label(k),chosen===k?'active':''],...group.keys.map(f=>{
+   const v=models[k].features[f]
+   return [v.value.toFixed(group.mode==='mm'?3:2),v.warn?'inspect':'',k===base?'':delta(v.change,group.mode)]
+  })
+ ]))
+ small(stats,group.note)
+ small(stats,'浅黄色表示相对基准的变化超过 '+(group.mode==='mm'?group.warning+' mm':(group.warning*100).toFixed(0)+'%')+'。这是复看提醒，不能用来自动判定好坏。')
+}
+function traits(root){
+ const header=card(root)
+ node('h2',p.title+'的造型档案','',header);node('p',p.guidance,'brief',header)
+ const refs=node('div','','links',header)
+ for(const {label,url} of links){const a=node('a',label+' ↗','',refs);a.href=url}
+ const wrap=node('div','','twos',root)
+ for(const t of p.traits){
+  const box=card(wrap),bar=line(box)
+  node('h3',t.label,'',bar);node('span',t.state,'positive',bar)
+  node('p',t.rule,'quote',box);node('p',t.example,'',box)
+  small(box,t.view+'　·　'+t.source)
+ }
+ const end=node('div','','rule',root);small(end,'基准 '+label(base)+'　 /　SHA-256　'+p.sha256).style.overflowWrap='anywhere'
+}
+function opinions(root,m){
+ const box=card(root)
+ const title=line(box);node('h2','揭晓后的对应关系','',title);badge(title,m.state)
+ small(box,'每位观察者只看随机编号的同机位图。下表按各自看到的编号还原对应关系。分歧回到具体部位和机位复查。')
+ table(box,['稿件',...reviews.map((v,i)=>'评审 '+(i+1)),'保护检查'],names.map(k=>[
+  [label(k),k===chosen?'active':''],...reviews.map(v=>v.results[k].label+' 稿'+(v.observations?'':'　'+v.results[k].score+' / 5')),[states[models[k].state],models[k].state]
+ ]))
+ const panels=node('div','','twos',root)
+ reviews.forEach((v,i)=>{
+  const a=card(panels),entry=v.results[chosen],bar=line(a)
+  node('h3','评审 '+(i+1)+'　·　'+entry.label+' 稿','',bar)
+  if(v.observations){
+   const wording={difference:'有差异',tie:'持平',unclear:'无法判断'}
+   for(const [j,item] of Object.entries(v.observations)){
+    small(a,'机位 '+j+'　'+v.views[j-1]+' · '+wording[item.seen])
+    node('p',item.note,'quote',a)
+   }
+   for(const [key,title] of [['keep','保留'],['next','单项试验'],['stop','复测与停止']]){
+    node('h3',title,'rule',a);node('p',v[key],'',a)
+   }
+  }else{
+   node('span',entry.score+' / 5','positive',bar)
+   node('p',entry.note,'quote',a)
+  }
+  node('h3','整体倾向与不确定处','rule',a);node('p',v.summary,'',a)
+ })
+}
+const panels=[visual,measures,traits,opinions]
+function draw(){
+ const area=$('#content');area.replaceChildren();$('nav').replaceChildren()
+ ;['同机位对照','保护与测量','造型档案','独立盲评'].forEach((title,i)=>{
+  if(!early||i===1||i===2)btn($('nav'),title,i===tab,()=>{tab=i;draw()})
+ })
+ const list=$('#cases');list.replaceChildren();list.hidden=tab===2;list.style.display=tab===2?'none':'flex'
+ for(const k of names){
+  const b=btn(list,'',k===chosen,()=>{chosen=k;draw()})
+  node('strong',label(k),'',b);badge(b,models[k].state)
+ }
+ panels[tab](area,models[chosen])
+}
+document.title=p.title+' · 造型保护与盲评 · MoonForge'
+$('#name').textContent=p.title;node('span',p.subtitle,'',$('#name'))
+$('#intro').textContent=early?'出图前检查　·　'+(names.some(k=>['blocked','inspect'].includes(models[k].state))?'本批已暂停，请定位超限点或复看变化。':'保护区与比例检查已通过，仍需看稿。'):p.guidance
+$('#pin').textContent='当前基准　'+label(base)
+$('#footnote').textContent=names.length+' 份工程　 /　 '+p.frames.length+' 组姿势　 /　 '+(early?'出图前检查':reviews.length+' 份独立意见')
+draw()
+</script></html>

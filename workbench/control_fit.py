@@ -41,6 +41,16 @@ def _number(v):
     return v
 
 
+def isolated_peaks(samples, peak, quiet):
+    """Flag a single high frame between two low frames of the same shot."""
+    if _number(quiet) >= _number(peak):
+        raise ValueError('The quiet limit must be below the peak threshold')
+    if any(type(f) is not int for f in samples):
+        raise ValueError('Expected integer frame numbers')
+    low = {f for f,v in samples.items() if _number(v) < quiet}
+    return sorted(f for f,v in samples.items() if v > peak and f-1 in low and f+1 in low)
+
+
 def assess(base, measured, goals, protect):
     """Goals are (target, tolerance) pairs. Protection limits are absolute changes."""
     if not goals or goals.keys() & protect.keys():
@@ -58,6 +68,44 @@ def assess(base, measured, goals, protect):
     blocked = [k for k in protect if abs(errors[k]) > 1]
     return dict(missed=missed, worse=worse, blocked=blocked, delta=drift,
                 within=not (missed or worse or blocked))
+
+
+def _minimax(columns, target, n_goals):
+    """Minimize the worst fraction of a limit used, with no new model probes."""
+    # Start at home with worst error t. Maximize its reduction s subject to
+    # |A w - target| <= radius * (t - s). Keep an exact goal fixed.
+    n, t = len(columns), max(map(abs, target))
+    rows = []
+    for i, (a, d) in enumerate(zip(zip(*columns.values()), target)):
+        radius = min(1., abs(d)) if i < n_goals else 1.
+        for sign in (1., -1.):
+            rows.append([sign*x for x in a]+[radius, radius*t+sign*d])
+    for i in range(n):
+        rows.append([float(j==i) for j in range(n)]+[0., 1.])
+
+    # Compact primal simplex. A pivot swaps a control (or s) with a slack
+    # variable, so storage stays proportional to measurements x controls.
+    free = list(range(n+1))
+    basic = list(range(n+1, n+1+len(rows)))
+    cost = [0.]*n+[-1., 0.]
+    for _ in range(150):
+        j = min((j for j in range(n+1) if cost[j] < -1e-12), key=free.__getitem__, default=None)
+        if j is None:
+            values = {b: row[-1] for b,row in zip(basic,rows)}
+            return {k: min(1., max(0., values.get(i,0.))) for i,k in enumerate(columns)}
+        i = min((i for i,row in enumerate(rows) if row[j] > 1e-12),
+                key=lambda i: (rows[i][-1]/rows[i][j], basic[i]), default=None)
+        if i is None:
+            break
+        basic[i], free[j] = free[j], basic[i]
+        pivot = rows[i][j]
+        rows[i][j] = 1.
+        rows[i] = [v/pivot for v in rows[i]]
+        for row in [*rows, cost]:
+            if row is not rows[i] and row[j]:
+                factor, row[j] = row[j], 0.
+                row[:] = [v-factor*a for v,a in zip(row,rows[i])]
+    return None
 
 
 def refine(sample, start, trials, goals, protect):
@@ -104,7 +152,8 @@ def refine(sample, start, trials, goals, protect):
         else:
             columns[k] = col
 
-    residual = [(goals[i][0]-base[i])/scales[i] if i in goals else 0. for i in keys]
+    target = [(goals[i][0]-base[i])/scales[i] if i in goals else 0. for i in keys]
+    residual = target
     weights = dict.fromkeys(columns, 0.)
     for _ in range(150):
         peak = 0.
@@ -116,16 +165,26 @@ def refine(sample, start, trials, goals, protect):
             peak = max(peak, abs(step))
         if peak < 1e-7:
             break
-    values = {k: v+(trials[k]-v)*weights[k] if k in weights else v for k,v in start.items()}
-    predicted = {i: base[i]+scales[i]*sum(weights[k]*c[j] for k,c in columns.items())
-                 for j,i in enumerate(keys)}
-    check = assess(base, predicted, goals, protect)
-    report.update(values=values, predicted=predicted, forecast=check)
-    if not check['within']:
+    def forecast(w):
+        values = {k: v+(trials[k]-v)*w[k] if k in w else v for k,v in start.items()}
+        predicted = {i: base[i]+scales[i]*sum(w[k]*c[j] for k,c in columns.items())
+                     for j,i in enumerate(keys)}
+        return dict(values=values, predicted=predicted, forecast=assess(base, predicted, goals, protect))
+
+    proposal = forecast(weights)
+    if columns and not proposal['forecast']['within']:
+        alternative = _minimax(columns, target, len(goals))
+        if alternative is not None:
+            candidate = forecast(alternative)
+            if candidate['forecast']['within']:
+                report['recovery'] = proposal
+                proposal = candidate
+    report.update(proposal)
+    if not report['forecast']['within']:
         report['status'] = 'stop_prediction'
         return report
     try:
-        measured = read(values)
+        measured = read(report['values'])
     finally:
         restored()
     check = assess(base, measured, goals, protect)

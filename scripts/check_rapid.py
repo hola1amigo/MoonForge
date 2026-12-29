@@ -14,6 +14,37 @@ def read(path):
 
 
 def synthetic():
+    # Hold a smile for two frames and leave a gap in the samples. Only one true spike.
+    sequence={1:0.,2:1.3,3:.2,4:1.2,5:1.3,6:.2,8:1.4,9:.1}
+    assert control_fit.isolated_peaks(sequence,1.,.75)==[2]
+    # The least-squares compromise is x=.9475, outside the legal [.8,.85] interval.
+    calls=[]
+    def strip(v):
+        calls.append(v['x'])
+        return dict(arc=v['x'],anchor=v['x'])
+    report=control_fit.refine(strip,dict(x=0.),dict(x=1.),dict(arc=(1.,.2)),dict(anchor=.85))
+    assert report['status']=='review' and .8<=report['values']['x']<=.85
+    assert report['recovery']['forecast']['blocked']==['anchor']
+    assert calls==[0.,1.,0.,report['values']['x'],0.]
+    def curved(v):
+        row=strip(v)
+        row['anchor']+=v['x']*(1.-v['x'])
+        return row
+    report=control_fit.refine(curved,dict(x=0.),dict(x=1.),dict(arc=(1.,.2)),dict(anchor=.85))
+    assert report['status']=='stop_measured' and report['check']['blocked']==['anchor']
+    assert calls[-1]==0.
+
+    # A uniform reduction cannot keep the already correct height and reach the width.
+    # Closing the second control from a non-zero start must offset the first.
+    def coupled(v):
+        return dict(width=v['x'],height=v['x']+2*v['y'],tip=v['x']-v['y'])
+    report=control_fit.refine(coupled,dict(x=0.,y=1.),dict(x=1.,y=0.),
+                              dict(width=(1.,.25),height=(2.,.4)),dict(tip=1.2))
+    assert report['status']=='review' and abs(report['measured']['height']-2.)<1e-9
+    assert report['recovery']['forecast']['worse']==['height']
+    assert .75<=report['values']['x']<=.80000001
+    print('PASS feasible intervals, nonlinear recheck, coupled controls, preservation of correct goal')
+
     # Two controls look safe separately. Their interaction moves a protected neighbour.
     state={}
     def pair(values):

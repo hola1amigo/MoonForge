@@ -34,15 +34,7 @@ mode.add_argument('--send',metavar='SESSION')
 parser.add_argument('--version')
 options=parser.parse_args()
 
-def blender_exe():
-    local=root/'blender.local'
-    path=os.environ.get('MOONFORGE_BLENDER')
-    if not path and local.is_file():
-        path=local.read_text(encoding='utf-8-sig').strip()
-    path=path or shutil.which('blender')
-    if not path or not Path(path).is_file():
-        raise FileNotFoundError('Set MOONFORGE_BLENDER to the Blender executable.')
-    return path
+blender_exe = project.blender_exe
 
 if options.version and (options.resident or options.send or options.refresh):
     parser.error('Resident sessions and refresh always use the latest release')
@@ -79,7 +71,7 @@ if options.publish:
     raise SystemExit
 if options.demo and options.version: parser.error('The historical smoke test has a fixed fixture')
 info=project.resolve('v08b' if options.demo else options.version)
-print(json.dumps(info,ensure_ascii=False),flush=True)
+print(json.dumps(dict(info,project='head',model=info['source']) if options.status else info,ensure_ascii=False),flush=True)
 if options.status: raise SystemExit
 if options.refresh:
     import rapid

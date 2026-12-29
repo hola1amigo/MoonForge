@@ -41,3 +41,23 @@ def geometry(name,region=None):
 def crossings(faces,tree):
     return sum(1 for i,j in tree.overlap(tree) if i<j and set(faces[i]).isdisjoint(faces[j]))
 
+
+def triangle_budget(objects):
+    """Count the supplied originals once each, in the current evaluated view layer."""
+    dg=bpy.context.evaluated_depsgraph_get()
+    rows={}
+    for ob in objects:
+        if ob.type not in ('MESH','CURVE','FONT','SURFACE') or ob.name_full in rows:continue
+        base=ob.data if ob.type=='MESH' else None
+        current=ob.evaluated_get(dg)
+        temporary=current.type!='MESH'
+        mesh=current.to_mesh() if temporary else current.data
+        try:
+            # An n-gon gives n-2 triangles. Avoid building a triangle array for every object.
+            rows[ob.name_full]=dict(type=ob.type,faces=len(base.polygons) if base else None,
+                base_triangles=len(base.loops)-2*len(base.polygons) if base else None,
+                evaluated_triangles=len(mesh.loops)-2*len(mesh.polygons) if mesh else 0)
+        finally:
+            if temporary:current.to_mesh_clear()
+    return dict(total=sum(r['evaluated_triangles'] for r in rows.values()),objects=rows)
+

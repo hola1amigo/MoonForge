@@ -4,7 +4,9 @@ import base64
 import hashlib
 import json
 import math
+import os
 import re
+import shutil
 import subprocess
 import sys
 import zlib
@@ -18,6 +20,17 @@ FRAMES = {'eyes':(0,396,111,207,.37),'mouth':(0,486,103,127,.58),
           'eye.L':(51,395,111,81,.68),'eye.R':(-51,395,111,81,.68),
           'lash.L':(55,395,119,87,.60),'lash.R':(-55,395,119,87,.60),
           'socket.L':(58,383,124,114,.72),'socket.R':(-58,383,124,114,.72)}
+
+
+def blender_exe():
+    local=ROOT/'workbench/blender.local'
+    path=os.environ.get('MOONFORGE_BLENDER')
+    if not path and local.is_file():
+        path=local.read_text(encoding='utf-8-sig').strip()
+    path=path or shutil.which('blender')
+    if not path or not Path(path).is_file():
+        raise FileNotFoundError('Set MOONFORGE_BLENDER to the Blender executable.')
+    return path
 
 
 def digest(path):
@@ -181,8 +194,14 @@ def desk_page(tag,study,orbit=None):
     model=version_path(tag)
     nav = (f'<nav><a href="../versions/{tag}/{model.name}">打开 {tag.upper()} 控制工程</a>'
            f'<a href="../review/{tag}.html">本轮对照</a><a href="../review/index.html">项目历程</a>'
-           '<a href="runs.html">快速预检与候选排行</a><a href="diagnosis.md">按症状诊断</a>'
+           '<a href="quick.md#造型蓝图">造型蓝图</a><a href="runs.html">快速预检与候选排行</a><a href="diagnosis.md">按症状诊断</a>'
            '<a href="knowledge.md">部位知识库</a><a href="README.md">工作台操作</a></nav>')
+    if (ROOT/'workbench/form_review.html').is_file():
+        nav=nav.replace('</nav>','<a href="form_review.html">造型保护与盲评</a></nav>')
+    if (ROOT/'workbench/voice/index.html').is_file():
+        nav=nav.replace('</nav>','<a href="voice/index.html">语音讨论</a></nav>')
+    if (ROOT/'workbench/foot.html').is_file():
+        nav=nav.replace('</nav>','<a href="foot.html">足部工作台</a></nav>')
     gaze=ROOT/'review'/(tag+'_eyes')/'index.html'
     if gaze.is_file():
         nav+=f'<nav><a href="../review/{tag}_eyes/index.html">眼神实验对照</a></nav>'

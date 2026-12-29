@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';img-src 'self' file:;style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>独立看稿 · MoonForge</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:26px clamp(16px,3vw,54px) 50px;max-width:1760px;background:#111820;color:#edf1f3;font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;border-bottom:1px solid #364451;padding-bottom:16px}
+small{color:#ecbc82;font-weight:600;letter-spacing:.18em}h1{font:400 34px SimSun,serif;margin:7px 0 0}
+p{color:#bdc9d4;margin:14px 0}button,select,textarea{font:inherit;background:#17232f;border:1px solid #465462;border-radius:8px;padding:8px 14px;color:inherit}
+button,select{cursor:pointer}button:hover{border-color:#b9e5d6}button[aria-pressed=true],button[type=submit]{background:#b9e5d6;color:#17232f}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr));gap:14px;margin:20px 0}
+article{border:1px solid #364451;border-radius:11px;overflow:hidden;background:#1b2733;min-width:0}
+img{display:block;width:100%;cursor:zoom-in;background:#35414e}article div{display:flex;align-items:center;justify-content:space-between;padding:12px 14px}
+b{font:italic 28px Georgia,serif;color:#edc991}textarea{display:block;width:100%;resize:vertical;min-height:92px}article textarea{width:calc(100% - 28px);margin:0 14px 14px}
+footer{margin-top:18px}#status{color:#b9e5d6}dialog{background:transparent;max-width:96vw;padding:0;border:0}dialog::backdrop{background:#080e17e8}dialog img{width:min(88vw,850px);max-height:90vh;object-fit:contain;cursor:zoom-out}
+@media(max-width:705px){section{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}article div{padding:8px}select{max-width:76%;padding:6px;font-size:13px}article textarea{font-size:14px;width:calc(100% - 12px);margin:0 6px 6px;padding:7px}nav{gap:5px}button{padding:7px 10px}}
+@media(max-width:339px){section{grid-template-columns:1fr}}
+</style>
+<header><div><small>MOONFORGE　/　BLIND REVIEW</small><h1>独立看稿</h1></div><nav aria-label="机位"></nav></header>
+<p>先看整体，再对照细节。使用上方按钮切换同一组机位，点图放大。每份稿件可独立打分，允许同分。看不出差别时请直说。</p>
+<form><section></section>
+<label for="sum">整体倾向与不确定处</label>
+<textarea id="sum" required maxlength="1000" placeholder="说明哪些差异能在另一个机位复现，哪些还需要核对。"></textarea>
+<footer><button type="submit">导出独立意见 ↓</button><span id="status" role="status">导出后交回评审组织者，页面不上传任何内容。</span></footer>
+</form>
+<dialog aria-label="大图"><img alt="查看局部"></dialog>
+<script>
+const data=/*DATA*/null
+const $=s=>document.querySelector(s),all=s=>Array.from(document.querySelectorAll(s))
+const form=$('form'),statusText=$('#status')
+const guided=!!data.guidance
+const fields=[['keep','哪些局部应保留'],['next','最可能的原因与下一次只改的一项'],['stop','复测方法与停止条件']]
+if(guided){
+ $('header+p').textContent='逐个切换机位，分别记录 A、B 等稿件在同一部位的变化。可以持平或无法判断。先记录可见现象，再写推测的原因。'
+ $('label[for="sum"]').textContent='跨机位能复现的现象与不确定处'
+ for(let i=0;i<data.views;i++){
+  const row=document.createElement('div')
+  row.className='observation'
+  row.innerHTML='<label>机位 '+(i+1)+'　<select required><option value="">请选择</option><option value="difference">能定位差异</option><option value="tie">持平</option><option value="unclear">无法判断</option></select></label><textarea maxlength="700" required aria-label="机位 '+(i+1)+' 的观察" placeholder="说明部位和方向，或说明为什么看不出差别"></textarea>'
+  $('label[for="sum"]').before(row)
+ }
+ for(const [key,title] of fields){
+  const label=document.createElement('label')
+  label.textContent=title
+  label.htmlFor=key
+  const item=document.createElement('textarea')
+  item.id=key;item.maxLength=700;item.required=true
+  $('footer').before(label,item)
+ }
+}
+function show(i){
+ all('.observation').forEach((row,k)=>{
+  row.hidden=i!==k
+  for(const el of row.querySelectorAll('select,textarea'))el.required=i===k
+ })
+ all('nav button').forEach((b,k)=>b.setAttribute('aria-pressed',k===i))
+ data.labels.forEach((k,j)=>{
+  const im=all('article img')[j]
+  im.src=k+'-'+String(i+1).padStart(2,'0')+'.png'
+  im.alt=k+' 稿 · 机位 '+(i+1)
+ })
+}
+for(const k of data.labels){
+ const card=document.createElement('article')
+ card.innerHTML='<img tabindex="0" role="button"><div><b></b><select required><option value="">自然度</option><option value="1">1 很弱</option><option value="2">2 偏弱</option><option value="3">3 一般</option><option value="4">4 较好</option><option value="5">5 很好</option></select></div><textarea required maxlength="700" placeholder="记录能看见的差异与位置"></textarea>'
+ card.querySelector('b').textContent=k
+ for(const [s,name] of [['select','自然度'],['textarea','观察']])card.querySelector(s).setAttribute('aria-label',k+' 稿'+name)
+ if(guided){
+  card.querySelector('select').remove()
+  card.querySelector('textarea').remove()
+ }
+ const im=card.querySelector('img')
+ im.onclick=()=>{$('dialog img').src=im.src;$('dialog').showModal()}
+ im.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();im.click()}}
+ $('section').append(card)
+}
+$('dialog').onclick=()=>$('dialog').close()
+for(let i=0;i<data.views;i++){
+ const b=document.createElement('button')
+ b.textContent='机位 '+(i+1);b.onclick=()=>show(i);$('nav').append(b)
+}
+show(0)
+form.onsubmit=e=>{
+ e.preventDefault()
+ const vote={ticket:data.ticket,summary:$('#sum').value.trim()}
+ if(guided){
+  vote.observations={}
+  for(const [i,row] of all('.observation').entries()){
+   const seen=row.querySelector('select').value,note=row.querySelector('textarea').value.trim()
+   if(!seen || !note){show(i);statusText.textContent='请补齐机位 '+(i+1)+' 的观察。';return}
+   vote.observations[i+1]={seen,note}
+  }
+  for(const [key] of fields)vote[key]=$('#'+key).value.trim()
+ }else{
+  vote.scores={}
+  for(const [i,card] of all('article').entries()){
+   vote.scores[data.labels[i]]={score:Number(card.querySelector('select').value),note:card.querySelector('textarea').value.trim()}
+  }
+ }
+ if(all('textarea').some(el=>!el.value.trim())){statusText.textContent='请写下每一项的观察。';return}
+ const a=document.createElement('a')
+ a.href=URL.createObjectURL(new Blob([JSON.stringify(vote,null,2)],{type:'application/json'}))
+ a.download='opinion-'+data.ticket+'.json';a.click()
+ setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+ statusText.textContent='已请求下载。请保留这份意见，交回后再揭晓。'
+}
+</script></html>
